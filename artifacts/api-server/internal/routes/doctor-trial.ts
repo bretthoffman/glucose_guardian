@@ -168,9 +168,9 @@ router.get("/logs", (req, res) => {
         code: passFrom(req),
         fromTimestamp: range.from,
         toTimestamp: range.to,
-      })) as { food: unknown[]; insulin: unknown[] } | null;
+      })) as { food: unknown[]; insulin: unknown[]; medicine?: unknown[] } | null;
       if (!logs) return void expired(res);
-      res.json({ accessCode: TRIAL_ACCESS_CODE, ...range, food: logs.food, insulin: logs.insulin });
+      res.json({ accessCode: TRIAL_ACCESS_CODE, ...range, food: logs.food, insulin: logs.insulin, medicine: logs.medicine ?? [] });
     } catch (e) {
       console.error("[doctor-trial] GET /logs", e);
       res.status(503).json({ error: "Log history not available yet" });

@@ -14,10 +14,14 @@ import type { CGMReading } from "@doctor-portal/api-client-react";
 import { glucoseStatus, STATUS_META, type GlucoseZones } from "@/lib/glucose-metrics";
 import type { DayMarker } from "@/lib/day-review";
 
+/** Medicine given: a violet apart from the meal, insulin and correction colors. */
+export const MEDICINE_HEX = "#7C3AED";
+
 const MARKER_COLOR: Record<DayMarker["kind"], string> = {
   meal: STATUS_META.target.hex,
   correction: "#A855F7",
   insulin: "var(--color-primary)",
+  medicine: MEDICINE_HEX,
 };
 
 function formatHourTick(ts: number): string {
@@ -125,6 +129,11 @@ export function DayTimelineChart({
               <text x={x} y={bottom + 16} textAnchor="middle" fontSize={10} fill="var(--color-muted-foreground)">
                 {formatClock(m.ts)}
               </text>
+              {m.kind === "medicine" && m.label && (
+                <text x={x} y={bottom + 29} textAnchor="middle" fontSize={10} fontWeight={600} fill={color}>
+                  {m.label.length > 16 ? `${m.label.slice(0, 15)}…` : m.label}
+                </text>
+              )}
               {m.carbs != null && (
                 <text x={x} y={bottom + 29} textAnchor="middle" fontSize={10} fill={color}>
                   {m.carbs}g

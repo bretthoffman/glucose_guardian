@@ -174,6 +174,31 @@ export interface FingerStickEntry {
 }
 
 /**
+ * Medicine given (Logs → Add Entry → Medicine): Tylenol for a fever, a steroid, cough syrup. Context
+ * for doctors when a spike has no other reason. Never an input to dose math, and kept out of the
+ * calculator's log pool entirely (its own Convex list, careLogs.listMedicine).
+ */
+export interface MedicineEntry {
+  id: string;
+  timestamp: string;
+  /** What was given ("Children's Tylenol"). */
+  name: string;
+  /** Ingredient, strength and form from a bottle scan ("Acetaminophen 160 mg/5 mL, suspension"). */
+  detail?: string;
+  /** How much was given, as typed ("5 mL"). */
+  amount?: string;
+  /** Why ("Fever 101.2"). */
+  reason?: string;
+  source?: "barcode" | "label" | "typed";
+  ndc?: string;
+  authorUserId?: string;
+  authorName?: string;
+  authorCode?: string;
+  /** LOCAL-ONLY: written here, not yet confirmed by the cloud. */
+  pendingSync?: boolean;
+}
+
+/**
  * An insulin pen in use (Insulin page → Pens): which insulin, an optional name ("Home"), the LOCAL
  * date it was opened, and how many days it's good for once opened. Ending it keeps it for History.
  * Countdown rules: utils/pens. Shared in the circle bucket like the logs.
@@ -396,6 +421,10 @@ export interface AuthContextType {
   fingerStickLog: FingerStickEntry[];
   logFingerStick: (entry: Omit<FingerStickEntry, "id">) => void;
   deleteFingerStickEntry: (id: string) => void;
+  /** Medicine given to the displayed patient, newest first (live from the cloud). */
+  medicineLog: MedicineEntry[];
+  logMedicine: (entry: Omit<MedicineEntry, "id" | "pendingSync" | "authorUserId" | "authorName" | "authorCode">) => void;
+  deleteMedicineEntry: (id: string) => void;
   /** Insulin pens (open and ended) for the displayed patient. */
   penLog: PenEntry[];
   /** Start, edit or end a pen — the whole pen is saved (new id → new pen). */
@@ -4090,6 +4119,125 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [codeLogs, codeLogsCode]);
 
+  // ── Medicine given (Log Medicine). Live from the cloud, routed exactly like the other logs:
+  // nurse via code → code session → viewed patient → the circle's bucket. Kept OUT of the log pool
+  // the dose calculator reads; it is context for doctors, never dose math.
+  const medicineCode =
+    viewingPatientId && nurseViewCode ? nurseViewCode : caregiverCodeKind === "access" ? caregiverCloudCode : null;
+  const medicineViaCode = useQuery(
+    api.careLogs.listMedicineViaCode,
+    !isLoading && medicineCode ? { code: medicineCode } : "skip",
+  );
+  const medicineViaAccount = useQuery(
+    api.careLogs.listMedicine,
+    !isLoading && !medicineCode && isSignedIn && account?.convexUserId && !caregiverSession && !doctorSession
+      ? {
+          userId: account.convexUserId as Id<"users">,
+          passwordHash: account.passwordHash,
+          patientUserId: (viewingPatientId ?? careMemberships[0]?.patientUserId ?? account.convexUserId) as Id<"users">,
+        }
+      : "skip",
+  );
+  const [pendingMedicine, setPendingMedicine] = useState<MedicineEntry[]>([]);
+  const [removedMedicineIds, setRemovedMedicineIds] = useState<string[]>([]);
+  // A different patient (or session) never shows the last one's optimistic entries.
+  useEffect(() => {
+    setPendingMedicine([]);
+    setRemovedMedicineIds([]);
+  }, [medicineCode, viewingPatientId, account?.convexUserId]);
+  const medicineLog = useMemo<MedicineEntry[]>(() => {
+    const remote = ((medicineCode ? medicineViaCode : medicineViaAccount) ?? []) as MedicineEntry[];
+    const cloudIds = new Set(remote.map((m) => m.id));
+    const removed = new Set(removedMedicineIds);
+    return [...pendingMedicine.filter((m) => !cloudIds.has(m.id)), ...remote]
+      .filter((m) => !removed.has(m.id))
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  }, [medicineCode, medicineViaCode, medicineViaAccount, pendingMedicine, removedMedicineIds]);
+
+  const logMedicine = useCallback(
+    (entry: Omit<MedicineEntry, "id" | "pendingSync" | "authorUserId" | "authorName" | "authorCode">) => {
+      const id = `med_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const acc = accountRef.current;
+      const full: MedicineEntry = {
+        ...entry,
+        id,
+        pendingSync: true,
+        ...(acc?.convexUserId ? { authorUserId: acc.convexUserId } : {}),
+        authorName: deriveOwnAuthorName(profileRef.current, acc),
+      };
+      const payload = {
+        clientId: id,
+        timestamp: full.timestamp,
+        name: full.name,
+        ...(full.detail ? { detail: full.detail } : {}),
+        ...(full.amount ? { amount: full.amount } : {}),
+        ...(full.reason ? { reason: full.reason } : {}),
+        ...(full.source ? { source: full.source } : {}),
+        ...(full.ndc ? { ndc: full.ndc } : {}),
+      };
+      const nurseWrite = nurseWriteRef.current;
+      const codeWrite = codeWriteRef.current;
+      const client = createConvexAuthClient();
+      let write: Promise<unknown> | null = null;
+      if (nurseWrite && acc?.convexUserId) {
+        if (!nurseWrite.canLog) return;
+        write = client.mutation(api.careLogs.addMedicineLogViaCode, {
+          code: nurseWrite.code,
+          entry: payload,
+          authorUserId: acc.convexUserId as Id<"users">,
+          passwordHash: acc.passwordHash,
+        });
+      } else if (codeWrite) {
+        if (!codeWrite.canLog) return;
+        full.authorCode = codeWrite.code;
+        write = client.mutation(api.careLogs.addMedicineLogViaCode, { code: codeWrite.code, entry: payload });
+      } else {
+        const target = viewingPatientIdRef.current ?? circleAnchorRef.current ?? acc?.convexUserId ?? null;
+        if (acc?.convexUserId && target) {
+          write = client.mutation(api.careLogs.addMedicineLog, {
+            userId: acc.convexUserId as Id<"users">,
+            passwordHash: acc.passwordHash,
+            patientUserId: target as Id<"users">,
+            entry: payload,
+          });
+        }
+      }
+      if (!write) return;
+      setPendingMedicine((prev) => [full, ...prev]);
+      // On failure the entry stays, marked unsynced; the live list replaces it once the write lands.
+      write.catch(() => {});
+    },
+    [],
+  );
+
+  const deleteMedicineEntry = useCallback((id: string) => {
+    const acc = accountRef.current;
+    const nurseWrite = nurseWriteRef.current;
+    const codeWrite = codeWriteRef.current;
+    const client = createConvexAuthClient();
+    setRemovedMedicineIds((prev) => [...prev, id]);
+    setPendingMedicine((prev) => prev.filter((m) => m.id !== id));
+    if (nurseWrite && acc?.convexUserId) {
+      if (nurseWrite.canLog) client.mutation(api.careLogs.deleteMedicineLogViaCode, { code: nurseWrite.code, clientId: id }).catch(() => {});
+      return;
+    }
+    if (codeWrite) {
+      if (codeWrite.canLog) client.mutation(api.careLogs.deleteMedicineLogViaCode, { code: codeWrite.code, clientId: id }).catch(() => {});
+      return;
+    }
+    const target = viewingPatientIdRef.current ?? circleAnchorRef.current ?? acc?.convexUserId ?? null;
+    if (acc?.convexUserId && target) {
+      client
+        .mutation(api.careLogs.deleteMedicineLog, {
+          userId: acc.convexUserId as Id<"users">,
+          passwordHash: acc.passwordHash,
+          patientUserId: target as Id<"users">,
+          clientId: id,
+        })
+        .catch(() => {});
+    }
+  }, []);
+
   // A nurse views a child through the child's access code; a co-guardian through their account link.
   const viewLogsViaCode = viewingPatientId ? nurseViewCode : null;
   const viewedCodeLogs = useQuery(
@@ -4175,6 +4323,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         fingerStickLog: effectiveFingerStickLog,
         logFingerStick,
         deleteFingerStickEntry,
+        medicineLog,
+        logMedicine,
+        deleteMedicineEntry,
         penLog: effectivePenLog,
         savePen,
         deletePen,

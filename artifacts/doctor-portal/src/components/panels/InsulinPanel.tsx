@@ -28,6 +28,7 @@ import {
   Gauge,
   CircleDot,
   Users,
+  Pill,
 } from "lucide-react";
 import type { PatientSnapshot } from "@doctor-portal/api-client-react";
 import { STATUS_META, glucoseStatus } from "@/lib/glucose-metrics";
@@ -47,7 +48,7 @@ import {
   type DoseType,
   type MealSlot,
 } from "@/lib/day-review";
-import { DayTimelineChart } from "@/components/DayTimelineChart";
+import { DayTimelineChart, MEDICINE_HEX } from "@/components/DayTimelineChart";
 import { CaregiverName, WhoLogged, useCaregiverLabel } from "@/components/CaregiverName";
 import { caregiverKey } from "@/data/caregivers";
 import { BEFORE_WINDOW_MIN, describeOffset, formatSpan, type EventReading } from "@/lib/meal-glucose";
@@ -189,6 +190,39 @@ function RailCard({
       </div>
       <div className="p-4">{children}</div>
     </div>
+  );
+}
+
+/** Medicine given this day (Tylenol, a steroid…) with the glucose before and about 2 h later. */
+function MedicineCard({ review }: { review: DayReview }) {
+  const fmt = (ts: string) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return (
+    <RailCard title="Medicine Given" icon={Pill}>
+      <div className="space-y-3">
+        {review.medicines.map((m) => (
+          <div key={m.id} className="rounded-xl border px-3 py-2.5" style={{ borderColor: `${MEDICINE_HEX}55` }}>
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="text-sm font-semibold text-foreground">{[m.name, m.amount].filter(Boolean).join(" ")}</p>
+              <span className="text-xs text-muted-foreground shrink-0">{fmt(m.timestamp)}</span>
+            </div>
+            {(m.reason || m.by) && (
+              <p className="text-xs text-muted-foreground mt-0.5">{[m.reason, m.by ? `by ${m.by}` : null].filter(Boolean).join(" · ")}</p>
+            )}
+            {m.detail && <p className="text-xs text-muted-foreground mt-0.5">{m.detail}</p>}
+            <div className="flex items-center gap-2 mt-2 text-xs">
+              <span className="px-2 py-0.5 rounded-md bg-secondary text-foreground font-medium">
+                {m.before ? `${m.before.value} before` : "No reading before"}
+              </span>
+              <span className="text-muted-foreground">→</span>
+              <span className="px-2 py-0.5 rounded-md bg-secondary text-foreground font-medium">
+                {m.after ? `${m.after.value} at 2 h` : "No 2 h reading"}
+              </span>
+            </div>
+          </div>
+        ))}
+        <p className="text-xs text-muted-foreground">Logged by the family or a caregiver in the app. Shown for context only.</p>
+      </div>
+    </RailCard>
   );
 }
 
@@ -838,6 +872,7 @@ export function InsulinPanel({ data, accessCode }: { data: PatientSnapshot; acce
                 <Legend color="var(--color-primary)" label="Insulin" />
                 <Legend color="#A855F7" label="Correction" />
                 <Legend color={STATUS_META.target.hex} label="Meal" />
+                {review.medicines.length > 0 && <Legend color={MEDICINE_HEX} label="Medicine" />}
               </div>
               <DayTimelineChart
                 readings={review.readings}
@@ -920,6 +955,8 @@ export function InsulinPanel({ data, accessCode }: { data: PatientSnapshot; acce
         </RailCard>
 
         <CareCircleCard review={review} />
+
+        {review.medicines.length > 0 && <MedicineCard review={review} />}
 
         <RailCard
           title="Clinical Flags"

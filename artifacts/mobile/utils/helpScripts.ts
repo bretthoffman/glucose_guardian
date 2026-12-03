@@ -170,21 +170,28 @@ const logs: HelpStep[] = [
     anchor: "logs.chart",
     title: "The day's graph",
     text:
-      "The full day, midnight to midnight, with the same zone colors as the Glucose page. Icons on the target line are that day's doses and meals. Tap one to open it. Pinch to zoom into a slice of the day.",
+      "The full day, midnight to midnight, with the same zone colors as the Glucose page. Icons on the target line are that day's doses and meals, and a purple pill is medicine given. Tap one to open it. Pinch to zoom into a slice of the day.",
   },
   {
     id: "logs.events",
     anchor: "logs.events",
     title: "Event Log",
     text:
-      "Every entry for the day, insulin and meals together, newest first. Tap an entry to see its details, and to edit or delete it if your role allows. When you edit the time, spin the wheel to the right hour and minute.",
+      "Every entry for the day, insulin, meals and medicine together, newest first. Tap an entry to see its details, and to edit or delete it if your role allows. When you edit the time, spin the wheel to the right hour and minute.",
   },
   {
     id: "logs.add",
     anchor: "logs.add",
     title: "Add Entry",
     text:
-      "Log something after the fact onto whichever day you're viewing: an insulin dose, a meal, or a finger stick. Tap the time and spin the hour, minute and AM or PM, like the iPhone alarm. A finger stick shows next to the CGM reading from the same time, so you can see how close the sensor was.",
+      "Log something after the fact onto whichever day you're viewing: an insulin dose, a meal, a finger stick, or medicine. Tap the time and spin the hour, minute and AM or PM, like the iPhone alarm. A finger stick shows next to the CGM reading from the same time, so you can see how close the sensor was.",
+  },
+  {
+    id: "logs.addMedicine",
+    anchor: "logs.add",
+    title: "Log medicine",
+    text:
+      "Gave Tylenol, a steroid or cough medicine? Add Entry, then Medicine. Tap Scan the bottle to read the barcode, or switch to Label for a pharmacy bottle, then type how much was given. It shows as a purple pill on the graph and in your doctor's reports, so a high with no meal behind it has a reason. It never changes the insulin math.",
   },
 ];
 

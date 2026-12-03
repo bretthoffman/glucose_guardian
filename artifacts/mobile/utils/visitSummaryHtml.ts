@@ -32,7 +32,7 @@ export interface VisitSummaryMeta {
 }
 
 /** Parts of the PDF the family can switch off. The glucose overview is always included. */
-export type SectionKey = "pattern" | "eachDay" | "averages" | "settings" | "meals" | "insulin" | "lows" | "sticks";
+export type SectionKey = "pattern" | "eachDay" | "averages" | "settings" | "meals" | "insulin" | "lows" | "sticks" | "medicine";
 
 export const SECTIONS: { key: SectionKey; title: string; hint: string }[] = [
   { key: "pattern", title: "Daily pattern", hint: "Glucose by time of day, and when lows happen" },
@@ -43,10 +43,11 @@ export const SECTIONS: { key: SectionKey; title: string; hint: string }[] = [
   { key: "insulin", title: "Insulin log", hint: "Every dose with the glucose at that time" },
   { key: "lows", title: "Lows", hint: "Each low: when, how low, how long" },
   { key: "sticks", title: "Finger sticks", hint: "Meter checks next to the CGM reading" },
+  { key: "medicine", title: "Medicine given", hint: "Tylenol, steroids and more, with glucose before and after" },
 ];
 
 export type SectionChoices = Record<SectionKey, boolean>;
-export const ALL_SECTIONS_ON: SectionChoices = { pattern: true, eachDay: true, averages: true, settings: true, meals: true, insulin: true, lows: true, sticks: true };
+export const ALL_SECTIONS_ON: SectionChoices = { pattern: true, eachDay: true, averages: true, settings: true, meals: true, insulin: true, lows: true, sticks: true, medicine: true };
 
 export interface VisitSummaryOptions {
   /** Which sections to include (missing keys count as on). */
@@ -329,6 +330,19 @@ function sticksTable(data: VisitSummaryData): string {
   return `<table class="log"><thead><tr><th>Day</th><th>Time</th><th class="r">Meter</th><th class="r">CGM</th><th class="r">CGM minus meter</th><th>Why</th></tr></thead><tbody>${rows}</tbody></table>${avg}`;
 }
 
+function medicineTable(data: VisitSummaryData): string {
+  if (data.medicineRows.length === 0) return `<div class="empty">No medicine was logged in this range.</div>`;
+  const cell = (g: number | null) => (g == null ? dash : `<span style="color:${glucoseColor(g)}">${g}</span>`);
+  const rows = data.medicineRows
+    .map((m) => {
+      const what = [m.name, m.amount].filter(Boolean).join(" ");
+      const why = [m.reason ?? "", m.detail ?? ""].filter(Boolean).join(" · ");
+      return `<tr><td>${esc(fmtWeekday(m.timestamp))}</td><td class="t">${fmtTime(m.timestamp)}</td><td class="f b">${esc(what)}</td><td class="r">${cell(m.before)}</td><td class="r">${cell(m.after)}</td><td class="f">${esc(why)}</td></tr>`;
+    })
+    .join("");
+  return `<table class="log"><thead><tr><th>Day</th><th>Time</th><th>Medicine</th><th class="r">Before</th><th class="r">2 hr after</th><th>Why · from the bottle</th></tr></thead><tbody>${rows}</tbody></table><div class="tiny">Medicine the family logged, so a rise with no meal behind it has a reason next to it.</div>`;
+}
+
 function portalBox(meta: VisitSummaryMeta, portal?: VisitSummaryOptions["portal"]): string {
   if (!portal) return "";
   const base = portal.url.replace(/\/$/, "");
@@ -419,13 +433,15 @@ ${coverage}`;
     on.insulin ? `<h3>Insulin log (${data.insulinRows.length} doses)</h3>${insulinTable(data)}` : "",
     on.lows ? `<h3>Lows (${data.lows.length})</h3>${lowsTable(data)}` : "",
     on.sticks ? `<h3>Finger sticks (${data.stickRows.length})</h3>${sticksTable(data)}` : "",
+    // Only when something was given: most reports have no medicine, and an empty table is noise.
+    on.medicine && data.medicineRows.length > 0 ? `<h3>Medicine given (${data.medicineRows.length})</h3>${medicineTable(data)}` : "",
   ].filter(Boolean);
   const logTitle = on.meals && on.insulin ? "Food and Insulin Log" : on.meals ? "Food Log" : on.insulin ? "Insulin Log" : "Logs";
   const logsPage = logParts.length
     ? `<div class="page">
 <div class="top"><div><h2>${logTitle}</h2><div class="sub">${esc(meta.patientName)} · ${esc(range)}</div></div><div class="brand"><b>GLUCOSE GUARDIAN</b>${prepared}</div></div>
 ${logParts.join("\n")}
-<div class="ft"><span>Carbs, insulin, and finger sticks are what the family logged in Glucose Guardian. Glucose from the CGM.</span><span>Estimates only. Does not replace medical advice.</span></div>
+<div class="ft"><span>Carbs, insulin, finger sticks, and medicine are what the family logged in Glucose Guardian. Glucose from the CGM.</span><span>Estimates only. Does not replace medical advice.</span></div>
 </div>`
     : "";
 

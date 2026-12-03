@@ -29,6 +29,9 @@ export const COLORS = {
   warningLight: "#FF9F1C24",
   danger: "#FF5B57",
   dangerLight: "#FF5B5724",
+  /** Medicine given (Log Medicine): a purple apart from every glucose and insulin color. */
+  medicine: "#A78BFA",
+  medicineLight: "#A78BFA24",
   navy: "#061124",
   navyMid: "#0B1830",
   navyLight: "#0E1D38",

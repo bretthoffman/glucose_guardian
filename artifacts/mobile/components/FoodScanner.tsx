@@ -22,7 +22,7 @@ import { AccentShade } from "@/components/Shade";
 
 export type BarcodeLookupState = "idle" | "looking" | "notFound";
 
-type ScanMode = "photo" | "barcode";
+export type ScanMode = "photo" | "barcode";
 
 /** Retail product codes only. QR is deliberately excluded — it is the access-code scanner's job. */
 const PRODUCT_BARCODES = ["ean13", "ean8", "upc_a", "upc_e", "code128", "itf14"] as const;
@@ -34,7 +34,17 @@ export default function FoodScanner({
   onBarcode,
   onPhoto,
   onPermissionDenied,
+  photoLabel = "Food",
+  startMode = "photo",
+  notFoundText = "Not found. Try again, or take a photo of the label",
+  permissionText = "Camera access is needed to scan a barcode or photograph food. Enable it in Settings → Glucose Guardian → Camera.",
 }: {
+  /** The photo mode's toggle label ("Food" on the Food page, "Label" for a medicine bottle). */
+  photoLabel?: string;
+  /** Which mode the camera opens in. */
+  startMode?: ScanMode;
+  notFoundText?: string;
+  permissionText?: string;
   visible: boolean;
   lookup: BarcodeLookupState;
   onClose: () => void;
@@ -56,10 +66,11 @@ export default function FoodScanner({
   useEffect(() => {
     if (!visible) return;
     armedRef.current = true;
-    setMode("photo");
+    setMode(startMode);
     setLastCode(null);
     setSnapping(false);
     if (permission && !permission.granted && permission.canAskAgain) void requestPermission();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, permission, requestPermission]);
 
   // Denied for good → let the host offer the system picker instead of a dead camera screen.
@@ -108,7 +119,7 @@ export default function FoodScanner({
     lookup === "looking"
       ? `Looking up ${lastCode ?? "barcode"}…`
       : lookup === "notFound"
-        ? "Not found. Try again, or take a photo of the label"
+        ? notFoundText
         : null;
 
   return (
@@ -130,10 +141,7 @@ export default function FoodScanner({
             ) : (
               <>
                 <Feather name="camera-off" size={34} color="rgba(255,255,255,0.8)" />
-                <Text style={styles.permissionText}>
-                  Camera access is needed to scan a barcode or photograph food. Enable it in Settings →
-                  Glucose Guardian → Camera.
-                </Text>
+                <Text style={styles.permissionText}>{permissionText}</Text>
               </>
             )}
           </View>
@@ -157,7 +165,7 @@ export default function FoodScanner({
           <View style={styles.modeRow}>
             {(
               [
-                { key: "photo", label: "Food", icon: "camera" },
+                { key: "photo", label: photoLabel, icon: "camera" },
                 { key: "barcode", label: "Barcode", icon: "maximize" },
               ] as const
             ).map((m) => {
@@ -167,7 +175,7 @@ export default function FoodScanner({
                   key={m.key}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
-                  accessibilityLabel={m.key === "photo" ? "Photo mode: take a picture of your food" : "Barcode mode: scan a package"}
+                  accessibilityLabel={m.key === "photo" ? `Photo mode: take a picture (${photoLabel})` : "Barcode mode: scan a package"}
                   style={[styles.modeBtn, active && styles.modeBtnActive]}
                   onPress={() => switchMode(m.key)}
                 >

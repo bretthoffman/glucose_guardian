@@ -19,6 +19,7 @@ import { careAccessAllowed, type CareAccess } from "./careSchedule";
 const FOOD_CAP = 200;
 const INSULIN_CAP = 500;
 const FINGER_STICK_CAP = 300;
+const MEDICINE_CAP = 300;
 const PEN_CAP = 200;
 
 const foodEntryPayload = v.object({
@@ -67,6 +68,39 @@ const fingerStickEntryPayload = v.object({
   reason: v.optional(fingerStickReason),
   note: v.optional(v.string()),
 });
+
+/** Medicine given (Tylenol, a steroid, cough syrup): context for doctors, never dose math. */
+const medicineEntryPayload = v.object({
+  clientId: v.string(),
+  timestamp: v.string(),
+  name: v.string(),
+  detail: v.optional(v.string()),
+  amount: v.optional(v.string()),
+  reason: v.optional(v.string()),
+  source: v.optional(v.union(v.literal("barcode"), v.literal("label"), v.literal("typed"))),
+  ndc: v.optional(v.string()),
+});
+
+/** Trims and caps every text field so a pasted essay can't bloat the log every viewer downloads. */
+export function cleanMedicine(m: typeof medicineEntryPayload.type): typeof medicineEntryPayload.type {
+  const name = m.name.trim().slice(0, 80);
+  if (!name) throw new ConvexError("Enter the medicine's name");
+  if (!Number.isFinite(Date.parse(m.timestamp))) throw new ConvexError("Pick a time");
+  const detail = m.detail?.trim().slice(0, 120);
+  const amount = m.amount?.trim().slice(0, 40);
+  const reason = m.reason?.trim().slice(0, 120);
+  const ndc = m.ndc?.replace(/[^0-9-]/g, "").slice(0, 14);
+  return {
+    clientId: m.clientId,
+    timestamp: m.timestamp,
+    name,
+    ...(detail ? { detail } : {}),
+    ...(amount ? { amount } : {}),
+    ...(reason ? { reason } : {}),
+    ...(m.source ? { source: m.source } : {}),
+    ...(ndc ? { ndc } : {}),
+  };
+}
 
 const penEndReason = v.union(
   v.literal("used_up"),
@@ -297,6 +331,15 @@ async function pruneFingerSticks(ctx: MutationCtx, patientUserId: Id<"users">) {
   for (const row of rows.slice(FINGER_STICK_CAP)) await ctx.db.delete(row._id);
 }
 
+async function pruneMedicine(ctx: MutationCtx, patientUserId: Id<"users">) {
+  const rows = await ctx.db
+    .query("careMedicineLogs")
+    .withIndex("by_patient_time", (q) => q.eq("patientUserId", patientUserId))
+    .order("desc")
+    .collect();
+  for (const row of rows.slice(MEDICINE_CAP)) await ctx.db.delete(row._id);
+}
+
 async function prunePens(ctx: MutationCtx, patientUserId: Id<"users">) {
   const rows = await ctx.db
     .query("carePens")
@@ -418,6 +461,30 @@ async function upsertFingerStick(
     ...entry,
   });
   await pruneFingerSticks(ctx, patientUserId);
+}
+
+/** Medicine is idempotent on clientId too. No circle push: it is context, not a treatment change. */
+async function upsertMedicine(
+  ctx: MutationCtx,
+  patientUserId: Id<"users">,
+  auth: WriteAuth,
+  entry: typeof medicineEntryPayload.type,
+) {
+  const clean = cleanMedicine(entry);
+  const existing = await ctx.db
+    .query("careMedicineLogs")
+    .withIndex("by_patient_client", (q) => q.eq("patientUserId", patientUserId).eq("clientId", clean.clientId))
+    .first();
+  if (existing) return;
+  await ctx.db.insert("careMedicineLogs", {
+    patientUserId,
+    ...(auth.authorUserId ? { authorUserId: auth.authorUserId } : {}),
+    ...(auth.authorCode ? { authorCode: auth.authorCode } : {}),
+    authorName: auth.authorName,
+    createdAt: Date.now(),
+    ...clean,
+  });
+  await pruneMedicine(ctx, patientUserId);
 }
 
 /**
@@ -577,6 +644,34 @@ export async function copyBucketLogs(
     });
   }
 
+  const medicine = await ctx.db
+    .query("careMedicineLogs")
+    .withIndex("by_patient_time", (q) => q.eq("patientUserId", fromPatientUserId))
+    .order("desc")
+    .take(MEDICINE_CAP);
+  for (const row of medicine) {
+    const existing = await ctx.db
+      .query("careMedicineLogs")
+      .withIndex("by_patient_client", (q) => q.eq("patientUserId", toPatientUserId).eq("clientId", row.clientId))
+      .first();
+    if (existing) continue;
+    const auth = bylineFor(row);
+    await ctx.db.insert("careMedicineLogs", {
+      patientUserId: toPatientUserId,
+      ...(auth.authorUserId ? { authorUserId: auth.authorUserId } : {}),
+      authorName: auth.authorName,
+      createdAt: row.createdAt,
+      clientId: row.clientId,
+      timestamp: row.timestamp,
+      name: row.name,
+      ...(row.detail != null ? { detail: row.detail } : {}),
+      ...(row.amount != null ? { amount: row.amount } : {}),
+      ...(row.reason != null ? { reason: row.reason } : {}),
+      ...(row.source != null ? { source: row.source } : {}),
+      ...(row.ndc != null ? { ndc: row.ndc } : {}),
+    });
+  }
+
   const pens = await ctx.db
     .query("carePens")
     .withIndex("by_patient_opened", (q) => q.eq("patientUserId", fromPatientUserId))
@@ -609,6 +704,7 @@ export async function copyBucketLogs(
   await pruneFood(ctx, toPatientUserId);
   await pruneInsulin(ctx, toPatientUserId);
   await pruneFingerSticks(ctx, toPatientUserId);
+  await pruneMedicine(ctx, toPatientUserId);
   await prunePens(ctx, toPatientUserId);
 }
 
@@ -661,6 +757,22 @@ export const addFingerStick = mutation({
     const auth = await resolveAccountWriteAuth(ctx, user._id, patientUserId);
     if (!auth) throw new ConvexError("Not allowed to log for this patient");
     await upsertFingerStick(ctx, patientUserId, auth, args.entry);
+  },
+});
+
+export const addMedicineLog = mutation({
+  args: {
+    ...legacyAuthArgs,
+    patientUserId: v.id("users"),
+    entry: medicineEntryPayload,
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUserCompat(ctx, args);
+    const patientUserId =
+      args.patientUserId === user._id ? await circleBucketFor(ctx, user._id) : args.patientUserId;
+    const auth = await resolveAccountWriteAuth(ctx, user._id, patientUserId);
+    if (!auth) throw new ConvexError("Not allowed to log for this patient");
+    await upsertMedicine(ctx, patientUserId, auth, args.entry);
   },
 });
 
@@ -798,6 +910,22 @@ export const addFingerStickViaCode = mutation({
     if (!careAccessAllowed(row.access as CareAccess, Date.now())) throw new ConvexError("Outside this code's schedule");
     const auth = await viaCodeWriteAuth(ctx, row, args.authorUserId, args.passwordHash);
     await upsertFingerStick(ctx, row.patientUserId, auth, args.entry);
+  },
+});
+
+export const addMedicineLogViaCode = mutation({
+  args: {
+    code: v.string(),
+    entry: medicineEntryPayload,
+    authorUserId: v.optional(v.id("users")),
+    passwordHash: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const row = await resolveActiveAccessCode(ctx, args.code);
+    if (!row || !row.permissions.log) throw new ConvexError("This code cannot add logs");
+    if (!careAccessAllowed(row.access as CareAccess, Date.now())) throw new ConvexError("Outside this code's schedule");
+    const auth = await viaCodeWriteAuth(ctx, row, args.authorUserId, args.passwordHash);
+    await upsertMedicine(ctx, row.patientUserId, auth, args.entry);
   },
 });
 
@@ -1093,6 +1221,72 @@ export const listLogsViaCode = query({
   },
 });
 
+// ─── medicine (its own list, so the dose calculator's log pool never sees it) ────────────────
+
+async function readMedicine(ctx: QueryCtx, patientUserId: Id<"users">) {
+  const rows = await ctx.db
+    .query("careMedicineLogs")
+    .withIndex("by_patient_time", (q) => q.eq("patientUserId", patientUserId))
+    .order("desc")
+    .take(MEDICINE_CAP);
+  // Same live-byline rule as readLogs: current guardian names, current code labels.
+  const liveNames = new Map<string, string>();
+  const liveCodeNames = new Map<string, string>();
+  for (const r of rows) {
+    if (r.authorUserId && !liveNames.has(r.authorUserId)) {
+      liveNames.set(r.authorUserId, await guardianDisplayName(ctx, r.authorUserId));
+    }
+    if (r.authorCode && !liveCodeNames.has(r.authorCode)) {
+      const code = await ctx.db
+        .query("careAccessCodes")
+        .withIndex("by_code", (q) => q.eq("code", r.authorCode!))
+        .first();
+      if (code) {
+        liveCodeNames.set(
+          r.authorCode,
+          (code.kind ?? "caregiver") === "child" ? await patientDisplayName(ctx, code.patientUserId) : code.label,
+        );
+      }
+    }
+  }
+  return rows.map((r) => ({
+    id: r.clientId,
+    timestamp: r.timestamp,
+    name: r.name,
+    detail: r.detail,
+    amount: r.amount,
+    reason: r.reason,
+    source: r.source,
+    ndc: r.ndc,
+    authorUserId: r.authorUserId,
+    authorName: bylineFor(r, liveNames, liveCodeNames),
+    authorCode: r.authorCode,
+  }));
+}
+
+/** Medicine given, newest first, for the patient or an authorized co-guardian. */
+export const listMedicine = query({
+  args: { ...legacyAuthArgs, patientUserId: v.id("users") },
+  handler: async (ctx, args) => {
+    const user = await userCompat(ctx, args);
+    if (!user) return null;
+    const patientUserId =
+      args.patientUserId === user._id ? await circleBucketFor(ctx, user._id) : args.patientUserId;
+    if (!(await resolveAccountReadAuth(ctx, user._id, patientUserId))) return [];
+    return await readMedicine(ctx, patientUserId);
+  },
+});
+
+export const listMedicineViaCode = query({
+  args: { code: v.string() },
+  handler: async (ctx, args) => {
+    const row = await resolveActiveAccessCode(ctx, args.code);
+    if (!row || !row.permissions.viewLogs) return null;
+    if (!careAccessAllowed(row.access as CareAccess, Date.now())) return null;
+    return await readMedicine(ctx, row.patientUserId);
+  },
+});
+
 // ─── per-entry delete + edit (patient / co-guardian, or via an access code with the log grant) ──
 // Editing/deleting a single shared row propagates to everyone in the circle and to every access-code
 // viewer, and (since the calculator reads the same pool) removes/updates it from all future dose math.
@@ -1201,6 +1395,32 @@ export const deleteFingerStickViaCode = mutation({
   handler: async (ctx, args) => {
     const patientUserId = await codeEntryAuth(ctx, args.code);
     const row = await findFingerStickRow(ctx, patientUserId, args.clientId);
+    if (row) await ctx.db.delete(row._id);
+  },
+});
+
+async function findMedicineRow(ctx: MutationCtx, patientUserId: Id<"users">, clientId: string) {
+  return await ctx.db
+    .query("careMedicineLogs")
+    .withIndex("by_patient_client", (q) => q.eq("patientUserId", patientUserId).eq("clientId", clientId))
+    .first();
+}
+
+export const deleteMedicineLog = mutation({
+  args: { ...legacyAuthArgs, patientUserId: v.id("users"), clientId: v.string() },
+  handler: async (ctx, args) => {
+    const user = await requireUserCompat(ctx, args);
+    const patientUserId = await accountEntryAuth(ctx, user._id, args.patientUserId);
+    const row = await findMedicineRow(ctx, patientUserId, args.clientId);
+    if (row) await ctx.db.delete(row._id);
+  },
+});
+
+export const deleteMedicineLogViaCode = mutation({
+  args: { code: v.string(), clientId: v.string() },
+  handler: async (ctx, args) => {
+    const patientUserId = await codeEntryAuth(ctx, args.code);
+    const row = await findMedicineRow(ctx, patientUserId, args.clientId);
     if (row) await ctx.db.delete(row._id);
   },
 });

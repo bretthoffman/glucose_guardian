@@ -28,6 +28,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-02",
+    date: "2026-12-02",
+    items: [
+      {
+        icon: "plus-circle",
+        title: "Log medicine, and scan the bottle",
+        body: "Gave Tylenol, a steroid or cough medicine? On the Logs tab, tap Add Entry, then Medicine. Scan the bottle's barcode, or take a photo of a pharmacy label, and the app fills in the name and strength. Type how much was given and why. It shows as a purple pill on the glucose graph and in your doctor's reports, so a high with no meal behind it has a reason. It never changes the insulin math.",
+      },
+    ],
+  },
+  {
     id: "2026-11-20e",
     date: "2026-11-20",
     items: [

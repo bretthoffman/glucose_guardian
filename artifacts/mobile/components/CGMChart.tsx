@@ -665,7 +665,7 @@ export function CGMChart({
               onTouchMove={onEventMarkerPress ? (e) => e.stopPropagation() : undefined}
               onTouchEnd={onEventMarkerPress ? (e) => e.stopPropagation() : undefined}
               accessibilityRole={onEventMarkerPress ? "button" : undefined}
-              accessibilityLabel={m.kind === "insulin" ? "Insulin log entry" : "Food log entry"}
+              accessibilityLabel={m.kind === "insulin" ? "Insulin log entry" : m.kind === "medicine" ? "Medicine given" : "Food log entry"}
               style={({ pressed }) => ({
                 position: "absolute",
                 left: m.x - markerSize / 2,
@@ -678,9 +678,9 @@ export function CGMChart({
               })}
             >
               <MaterialCommunityIcons
-                name={m.kind === "insulin" ? "needle" : "silverware-fork-knife"}
+                name={m.kind === "insulin" ? "needle" : m.kind === "medicine" ? "pill" : "silverware-fork-knife"}
                 size={Math.round(19 * markerScale)}
-                color={c.textMuted}
+                color={m.kind === "medicine" ? COLORS.medicine : c.textMuted}
               />
             </Pressable>
           ))}

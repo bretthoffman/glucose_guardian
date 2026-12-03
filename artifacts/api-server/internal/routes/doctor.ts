@@ -1216,7 +1216,7 @@ router.get(
           accessCode: code,
           fromTimestamp: from,
           toTimestamp: to,
-        })) as { food?: PatientSnapshot["foodLog"]; insulin?: PatientSnapshot["insulinLog"] };
+        })) as { food?: PatientSnapshot["foodLog"]; insulin?: PatientSnapshot["insulinLog"]; medicine?: unknown[] };
 
         res.json({
           accessCode: code,
@@ -1224,6 +1224,8 @@ router.get(
           to,
           food: result.food ?? [],
           insulin: result.insulin ?? [],
+          // Medicine given (context for spikes); absent until the backend is deployed.
+          medicine: result.medicine ?? [],
         });
       } catch (e) {
         // Includes "function not deployed yet" — the portal keeps the snapshot's logs on 503.

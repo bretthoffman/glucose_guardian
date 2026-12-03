@@ -45,7 +45,7 @@ const SECTIONS_KEY = "@glucose_guardian_visit_summary_sections";
 
 export default function DoctorOfficePanel({ colors }: { colors: Palette }) {
   const auth = useAuth();
-  const { profile, foodLog, insulinLog, fingerStickLog, ageYears } = auth;
+  const { profile, foodLog, insulinLog, fingerStickLog, medicineLog, ageYears } = auth;
   const { history, carbRatio, correctionFactor, targetGlucose } = useGlucose();
   const patientName = profile?.childName?.trim() || "Patient";
 
@@ -183,7 +183,7 @@ export default function DoctorOfficePanel({ colors }: { colors: Palette }) {
 
   /** The last PDF built, reused by Download right after Preview when nothing changed. */
   const lastPdf = useRef<{ key: string; file: string; at: number } | null>(null);
-  const pdfKey = JSON.stringify({ range, sections, everyMeal, idKey, pass: passStatus?.state, from: fetched?.fromMs, n: readings.length, f: foodLog.length, i: insulinLog.length, s: fingerStickLog?.length ?? 0 });
+  const pdfKey = JSON.stringify({ range, sections, everyMeal, idKey, pass: passStatus?.state, from: fetched?.fromMs, n: readings.length, f: foodLog.length, i: insulinLog.length, s: fingerStickLog?.length ?? 0, m: medicineLog?.length ?? 0 });
 
   /** Assembles the report and returns its HTML plus the meta the filename is built from. */
   async function buildReportHtml() {
@@ -196,6 +196,7 @@ export default function DoctorOfficePanel({ colors }: { colors: Palette }) {
       food: foodLog,
       insulin: insulinLog,
       sticks: fingerStickLog ?? [],
+      medicine: medicineLog ?? [],
       accessLog: profile?.accessLog ?? [],
       provider: auth.cgmConnection?.type,
     });

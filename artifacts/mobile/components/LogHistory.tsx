@@ -20,6 +20,8 @@ import { CardShade, ControlShade } from "@/components/Shade";
 import CalendarPicker from "@/components/CalendarPicker";
 import LogDetailModal, { type SelectedLog } from "@/components/LogDetailModal";
 import LogFingerStickModal, { FingerStickDetailModal } from "@/components/LogFingerStickModal";
+import LogMedicineModal, { MedicineDetailModal } from "@/components/LogMedicineModal";
+import { medicineInRange, medicineSubtitle } from "@/utils/medicine";
 import { compareFingerStick, comparisonShort } from "@/utils/fingerStick";
 import { canEditExistingLogs } from "@/utils/logEditPermission";
 import type { ChartEventMarker } from "@/utils/chartEventMarkers";
@@ -30,7 +32,7 @@ import {
 } from "@/constants/insulin";
 import { useGlucose } from "@/context/GlucoseContext";
 import { useAuth } from "@/context/AuthContext";
-import type { FingerStickEntry, FoodLogEntry, InsulinLogEntry } from "@/context/AuthContext";
+import type { FingerStickEntry, FoodLogEntry, InsulinLogEntry, MedicineEntry } from "@/context/AuthContext";
 import { useDayGlucoseReadings } from "@/hooks/useDayGlucoseReadings";
 import {
   doseAmountsEqual,
@@ -85,7 +87,7 @@ export default function LogHistory({
   const [chartCursorActive, setChartCursorActive] = useState(false);
 
   const { targetGlucose, cgmSyncSuccessTick } = useGlucose();
-  const { foodLog, insulinLog, fingerStickLog, logInsulinDose, alertPrefs, account, caregiverSession, caregiverCloudCode, accessCodeRole, accessCodePermissions, profile } = useAuth();
+  const { foodLog, insulinLog, fingerStickLog, medicineLog, logInsulinDose, alertPrefs, account, caregiverSession, caregiverCloudCode, accessCodeRole, accessCodePermissions, profile } = useAuth();
 
   // Edit/delete rights — see utils/logEditPermission for the rule and why the "Add logs" grant is
   // the gate for both caregiver identities. Guardians, co-guardians and child codes always may.
@@ -148,6 +150,7 @@ export default function LogHistory({
           foodLog={foodLog}
           insulinLog={insulinLog}
           fingerStickLog={fingerStickLog}
+          medicineLog={medicineLog}
           onFingerStickLogged={() => onLogAdded?.()}
           myUserId={myUserId}
           myCode={myCode}
@@ -207,6 +210,7 @@ function DayView({
   foodLog,
   insulinLog,
   fingerStickLog,
+  medicineLog,
   onFingerStickLogged,
   myUserId,
   myCode,
@@ -237,6 +241,8 @@ function DayView({
   foodLog: FoodLogEntry[];
   insulinLog: InsulinLogEntry[];
   fingerStickLog: FingerStickEntry[];
+  /** Medicine given (context only; never dose math). */
+  medicineLog: MedicineEntry[];
   /** Fired after a finger stick is logged from this day's Add Entry menu. */
   onFingerStickLogged?: () => void;
   myUserId: string | null;
@@ -262,6 +268,8 @@ function DayView({
   const [selectedLog, setSelectedLog] = useState<SelectedLog | null>(null);
   const [selectedStick, setSelectedStick] = useState<FingerStickEntry | null>(null);
   const [fingerStickOpen, setFingerStickOpen] = useState(false);
+  const [selectedMedicine, setSelectedMedicine] = useState<MedicineEntry | null>(null);
+  const [medicineOpen, setMedicineOpen] = useState(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   // Add shortcuts: open the menu (Add Entry), or go straight to Log Insulin or Finger Stick.
   useEffect(() => {
@@ -297,6 +305,11 @@ function DayView({
     [fingerStickLog, bounds.startMs, bounds.endMs],
   );
 
+  const dayMedicine = useMemo(
+    () => medicineInRange(medicineLog ?? [], bounds.startMs, bounds.endMs),
+    [medicineLog, bounds.startMs, bounds.endMs],
+  );
+
   /**
    * Food and insulin merged into ONE list, NEWEST FIRST — the most recent log is what someone opens
    * this page to see, so scrolling to the bottom of a busy day to find it was backwards. Deliberately
@@ -310,8 +323,9 @@ function DayView({
         ...dayFood.map((f) => ({ kind: "food" as const, ts: new Date(f.timestamp).getTime(), data: f })),
         ...dayInsulin.map((i) => ({ kind: "insulin" as const, ts: new Date(i.timestamp).getTime(), data: i })),
         ...daySticks.map((f) => ({ kind: "fingerStick" as const, ts: new Date(f.timestamp).getTime(), data: f })),
+        ...dayMedicine.map((m) => ({ kind: "medicine" as const, ts: new Date(m.timestamp).getTime(), data: m })),
       ].sort((a, b) => b.ts - a.ts),
-    [dayFood, dayInsulin, daySticks],
+    [dayFood, dayInsulin, daySticks, dayMedicine],
   );
 
   /** Finger sticks sit on the graph at their own (meter) value, linked to the Dexcom reading. */
@@ -326,13 +340,17 @@ function DayView({
     () => [
       ...dayInsulin.map((i) => ({ timestamp: i.timestamp, kind: "insulin" as const, id: i.id })),
       ...dayFood.map((f) => ({ timestamp: f.timestamp, kind: "food" as const, id: f.id })),
+      ...dayMedicine.map((m) => ({ timestamp: m.timestamp, kind: "medicine" as const, id: m.id })),
     ],
-    [dayInsulin, dayFood],
+    [dayInsulin, dayFood, dayMedicine],
   );
 
-  const openMarkerLog = (marker: { kind: "insulin" | "food"; id?: string }) => {
+  const openMarkerLog = (marker: { kind: "insulin" | "food" | "medicine"; id?: string }) => {
     if (!marker.id) return;
-    if (marker.kind === "insulin") {
+    if (marker.kind === "medicine") {
+      const hit = dayMedicine.find((m) => m.id === marker.id);
+      if (hit) setSelectedMedicine(hit);
+    } else if (marker.kind === "insulin") {
       const hit = dayInsulin.find((i) => i.id === marker.id);
       if (hit) setSelectedLog({ kind: "insulin", data: hit });
     } else {
@@ -499,6 +517,18 @@ function DayView({
                 <MaterialCommunityIcons name="water-plus-outline" size={18} color={COLORS.primary} />
                 <Text style={[styles.addMenuText, { color: colors.text }]}>Finger Stick</Text>
               </Pressable>
+              <Pressable
+                accessibilityRole="menuitem"
+                style={({ pressed }) => [styles.addMenuItem, { borderBottomWidth: 0, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, opacity: pressed ? 0.7 : 1 }]}
+                onPress={() => {
+                  setAddMenuOpen(false);
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  setMedicineOpen(true);
+                }}
+              >
+                <MaterialCommunityIcons name="pill" size={18} color={COLORS.medicine} />
+                <Text style={[styles.addMenuText, { color: colors.text }]}>Medicine</Text>
+              </Pressable>
             </View>
           )}
         </View>
@@ -519,6 +549,7 @@ function DayView({
               myCode={myCode}
               onPress={() => {
                 if (ev.kind === "fingerStick") setSelectedStick(ev.data);
+                else if (ev.kind === "medicine") setSelectedMedicine(ev.data);
                 else setSelectedLog(ev.kind === "food" ? { kind: "food", data: ev.data } : { kind: "insulin", data: ev.data });
               }}
             />
@@ -545,6 +576,23 @@ function DayView({
           onClose={() => setSelectedStick(null)}
         />
       )}
+      {selectedMedicine && (
+        <MedicineDetailModal
+          key={selectedMedicine.id}
+          entry={selectedMedicine}
+          colors={colors}
+          canEdit={canEditLogs}
+          byline={authorByline(selectedMedicine, myUserId, myCode).replace(/^ · /, "")}
+          onClose={() => setSelectedMedicine(null)}
+        />
+      )}
+      <LogMedicineModal
+        visible={medicineOpen}
+        onClose={() => setMedicineOpen(false)}
+        selectedDay={day}
+        colors={colors}
+        onLogged={onFingerStickLogged}
+      />
       <LogFingerStickModal
         visible={fingerStickOpen}
         onClose={() => setFingerStickOpen(false)}
@@ -584,7 +632,8 @@ function authorByline(
 type DayEvent =
   | { kind: "food"; ts: number; data: FoodLogEntry }
   | { kind: "insulin"; ts: number; data: InsulinLogEntry }
-  | { kind: "fingerStick"; ts: number; data: FingerStickEntry };
+  | { kind: "fingerStick"; ts: number; data: FingerStickEntry }
+  | { kind: "medicine"; ts: number; data: MedicineEntry };
 
 /** "Today, Sep 14, 2026" / "Yesterday, Sep 13, 2026" / "Sat, Sep 12, 2026" — under the Event Log title. */
 function fmtEventDate(d: Date, dayOffset: number): string {
@@ -627,6 +676,11 @@ function EventRow({
     // with it is an insulin fact, not a food fact — it lives in the detail popup, not on this line.
     sub = `${f.estimatedCarbs} g carbs${authorByline(f, myUserId, myCode)}`;
     edited = !!f.edited;
+  } else if (event.kind === "medicine") {
+    const m = event.data;
+    title = m.name;
+    const byline = authorByline(m, myUserId, myCode).replace(/^ · /, "");
+    sub = [medicineSubtitle(m), byline].filter(Boolean).join(" · ") || "Medicine";
   } else if (event.kind === "fingerStick") {
     const fs = event.data;
     title = `Finger stick ${fs.glucose}`;
@@ -655,8 +709,9 @@ function EventRow({
     sub = parts.join(" · ");
     edited = !!ins.edited;
   }
-  const accent = isFood ? COLORS.accent : COLORS.primary;
-  const iconName = isFood ? "silverware-fork-knife" : isStick ? "water-plus-outline" : "needle";
+  const isMedicine = event.kind === "medicine";
+  const accent = isFood ? COLORS.accent : isMedicine ? COLORS.medicine : COLORS.primary;
+  const iconName = isFood ? "silverware-fork-knife" : isStick ? "water-plus-outline" : isMedicine ? "pill" : "needle";
   return (
     <Pressable
       onPress={onPress}

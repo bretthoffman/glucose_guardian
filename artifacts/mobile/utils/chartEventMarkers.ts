@@ -3,7 +3,7 @@
  * target-glucose baseline at the log's time. Near-coincident logs stack vertically DOWNWARD from
  * the baseline instead of overlapping, and insulin always takes the top (on-line) spot.
  */
-export type ChartMarkerKind = "insulin" | "food";
+export type ChartMarkerKind = "insulin" | "food" | "medicine";
 
 export interface ChartEventMarker {
   kind: ChartMarkerKind;
@@ -21,6 +21,8 @@ export interface PositionedChartMarker {
   /** 0 = directly on the baseline; 1, 2, … stack below it. */
   stackIndex: number;
 }
+
+const MARKER_RANK: Record<ChartMarkerKind, number> = { insulin: 0, food: 1, medicine: 2 };
 
 /** Markers whose columns are within this many px join one vertical stack. */
 export const CHART_MARKER_CLUSTER_PX = 12;
@@ -50,8 +52,8 @@ export function positionEventMarkers(
       cluster.push(inWindow[j]);
       j++;
     }
-    // Insulin outranks food for the on-line spot; ties keep chronological order.
-    cluster.sort((a, b) => (a.kind === b.kind ? a.t - b.t : a.kind === "insulin" ? -1 : 1));
+    // Insulin outranks food (then medicine) for the on-line spot; ties keep chronological order.
+    cluster.sort((a, b) => (a.kind === b.kind ? a.t - b.t : MARKER_RANK[a.kind] - MARKER_RANK[b.kind]));
     cluster.forEach((m, idx) =>
       out.push({ kind: m.kind, timestamp: m.timestamp, id: m.id, x: anchorX, stackIndex: idx }),
     );

@@ -839,6 +839,33 @@ const careFingerSticks = defineTable({
   .index("by_patient_client", ["patientUserId", "clientId"]);
 
 /**
+ * Medicine given (convex/careLogs.ts, "Log Medicine"): Tylenol for a fever, a steroid, cough syrup.
+ * Context for doctors when a spike has no other reason. Informational only: never read by dose math.
+ * `ndc` / `source` record how the product was identified (barcode lookup, label photo, or typed).
+ */
+const careMedicineLogs = defineTable({
+  patientUserId: v.id("users"),
+  authorUserId: v.optional(v.id("users")),
+  authorCode: v.optional(v.string()),
+  authorName: v.string(),
+  clientId: v.string(),
+  timestamp: v.string(),
+  /** What was given, as the family knows it ("Children's Tylenol"). */
+  name: v.string(),
+  /** Active ingredient and strength from the bottle, when scanned ("Acetaminophen 160 mg/5 mL"). */
+  detail: v.optional(v.string()),
+  /** How much was given, as typed ("5 mL", "1 tablet"). */
+  amount: v.optional(v.string()),
+  /** Why ("Fever 101.2"). */
+  reason: v.optional(v.string()),
+  source: v.optional(v.union(v.literal("barcode"), v.literal("label"), v.literal("typed"))),
+  ndc: v.optional(v.string()),
+  createdAt: v.number(),
+})
+  .index("by_patient_time", ["patientUserId", "timestamp"])
+  .index("by_patient_client", ["patientUserId", "clientId"]);
+
+/**
  * Handoff notes (convex/handoff.ts): a short note to whoever takes over next. A family account
  * writes to caregivers (optionally only some access codes); a caregiver code writes back to the
  * family. Only the newest note per audience is kept; it is shown for 24 hours. `seen` records who
@@ -1161,6 +1188,7 @@ export default defineSchema({
   careFoodLogs,
   careInsulinLogs,
   careFingerSticks,
+  careMedicineLogs,
   carePens,
   labResults,
   assistantChats,

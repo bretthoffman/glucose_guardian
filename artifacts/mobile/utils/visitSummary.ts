@@ -39,6 +39,20 @@ export interface SummaryStick {
   note?: string;
 }
 
+export interface SummaryMedicine {
+  timestamp: string;
+  name: string;
+  amount?: string;
+  reason?: string;
+  detail?: string;
+}
+
+/** Medicine given, with the glucose just before and about 2 hours later (context for spikes). */
+export interface MedicineRow extends SummaryMedicine {
+  before: number | null;
+  after: number | null;
+}
+
 export interface SummaryAccessLog {
   timestamp: string;
   action: string;
@@ -339,6 +353,27 @@ export function mealRows(food: SummaryFood[], readings: SummaryReading[]): MealR
     });
 }
 
+/** Each medicine with the glucose around it (same windows as meals). Newest first. */
+export function medicineRows(medicine: SummaryMedicine[], readings: SummaryReading[]): MedicineRow[] {
+  const sorted = sortByTime(readings);
+  return [...medicine]
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+    .map((m) => {
+      const t = Date.parse(m.timestamp);
+      const b = closestReading(sorted, t, t - 20 * MINUTE, t + 5 * MINUTE);
+      const a = closestReading(sorted, t + 120 * MINUTE, t + 105 * MINUTE, t + 135 * MINUTE);
+      return {
+        timestamp: m.timestamp,
+        name: m.name,
+        ...(m.amount ? { amount: m.amount } : {}),
+        ...(m.reason ? { reason: m.reason } : {}),
+        ...(m.detail ? { detail: m.detail } : {}),
+        before: b?.glucose ?? null,
+        after: a?.glucose ?? null,
+      };
+    });
+}
+
 export function biggestRises(rows: MealRow[], n = 3): MealRow[] {
   return rows
     .filter((r) => r.change != null && r.change > 0)
@@ -550,6 +585,8 @@ export interface VisitSummaryData {
   /** Insulin doses and finger sticks inside the window, newest first (for their log sections). */
   insulinRows: SummaryInsulin[];
   stickRows: SummaryStick[];
+  /** Medicine given inside the window, newest first, with glucose before and 2 h after. */
+  medicineRows: MedicineRow[];
   endMs: number;
   days: number;
   stats: GlucoseStats | null;
@@ -575,6 +612,8 @@ export function buildVisitSummary(input: {
   food: SummaryFood[];
   insulin: SummaryInsulin[];
   sticks: SummaryStick[];
+  /** Medicine given (optional: older callers send none). */
+  medicine?: SummaryMedicine[];
   accessLog: SummaryAccessLog[];
   /** The connected CGM ("dexcom" / "libre"); sets the expected reading interval for sensor wear. */
   provider?: string | null;
@@ -608,6 +647,7 @@ export function buildVisitSummary(input: {
     sticks: fingerStickSummary(w(input.sticks)),
     insulinRows: [...insulin].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)),
     stickRows: w(input.sticks).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)),
+    medicineRows: medicineRows(w(input.medicine ?? []), readings),
     changes: doseChanges(input.accessLog, startMs, endMs),
   };
 }

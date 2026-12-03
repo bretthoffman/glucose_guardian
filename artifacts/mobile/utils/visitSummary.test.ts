@@ -217,6 +217,17 @@ describe("visit summary document", () => {
     expect(foodOnly).toContain("<h2>Food Log</h2>");
     expect(foodOnly).toContain('class="strip"');
   });
+  it("adds medicine given, with the glucose before and 2 hours after, only when some was logged", () => {
+    const medicine = [{ timestamp: at(2026, 10, 20, 8, 0), name: "Prednisone", amount: "10 mg", reason: "Asthma flare" }];
+    const withMed = buildVisitSummaryHtml(buildVisitSummary({ days: 14, endMs: end, readings, food, insulin: [], sticks: [], medicine, accessLog: [] }), meta);
+    expect(withMed).toContain("Medicine given (1)");
+    expect(withMed).toContain("Prednisone 10 mg");
+    expect(withMed).toContain("Asthma flare");
+    const none = buildVisitSummaryHtml(buildVisitSummary({ days: 14, endMs: end, readings, food, insulin: [], sticks: [], accessLog: [] }), meta);
+    expect(none).not.toContain("Medicine given");
+    const off = buildVisitSummaryHtml(buildVisitSummary({ days: 14, endMs: end, readings, food, insulin: [], sticks: [], medicine, accessLog: [] }), meta, { sections: { medicine: false } });
+    expect(off).not.toContain("Medicine given");
+  });
   it("puts the Doctor Portal box at the top: the code with a link when there is one, else the demo", () => {
     const data = buildVisitSummary({ days: 14, endMs: end, readings, food, insulin: [], sticks: [], accessLog: [] });
     const withCode = buildVisitSummaryHtml(data, meta, { portal: { code: "GG-7KQ4-M2X", url: "https://portal.glucoseguardian.io" } });

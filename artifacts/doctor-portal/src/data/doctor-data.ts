@@ -28,6 +28,7 @@ import { caregiverKey, type CaregiverTitle, type CaregiverTitleEntry } from "./c
 import { normalizeOrgName, searchOrganizations } from "./organizations";
 import { hasUploadedPhoto } from "@/lib/meal-photo";
 import type { MockOrganization } from "./mock";
+import { medicineOf, type MedicineLogEntry, type SnapshotWithMedicine } from "@/lib/medicine";
 /**
  * Patient data comes from the live Glucose Guardian backend, authenticated with the doctor's
  * Bearer token. Linked patients come from GET /api/doctor/me/patients; linking by Doctor Code
@@ -170,6 +171,8 @@ export function withGlucoseHistory(
 interface CareLogs {
   food: FoodLogEntry[];
   insulin: InsulinLogEntry[];
+  /** Medicine given (context only); empty until the backend serves it. */
+  medicine: MedicineLogEntry[];
 }
 
 /** How far back the logged food + insulin history reaches. */
@@ -196,7 +199,7 @@ function usePatientCareLogs(accessCode: string): CareLogs | null {
         const r = await customFetch<Partial<CareLogs>>(
           `/api/doctor/patient/${encodeURIComponent(accessCode)}/logs?from=${from}&to=${to}`,
         );
-        return { food: r.food ?? [], insulin: r.insulin ?? [] };
+        return { food: r.food ?? [], insulin: r.insulin ?? [], medicine: Array.isArray(r.medicine) ? r.medicine : [] };
       } catch {
         return null; // not deployed yet / unavailable → the snapshot's logs still render
       }
@@ -222,11 +225,13 @@ function mergeLogEntries<T extends { id: string; timestamp: string }>(phone: T[]
 
 function withCareLogs(snapshot: PatientSnapshot, logs: CareLogs | null): PatientSnapshot {
   if (!logs) return snapshot;
-  return {
+  const merged: SnapshotWithMedicine = {
     ...snapshot,
     foodLog: mergeLogEntries(snapshot.foodLog ?? [], logs.food),
     insulinLog: mergeLogEntries(snapshot.insulinLog ?? [], logs.insulin),
+    medicineLog: mergeLogEntries(medicineOf(snapshot), logs.medicine),
   };
+  return merged;
 }
 
 // ---- Meal photos ----

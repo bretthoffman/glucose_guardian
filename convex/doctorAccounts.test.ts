@@ -141,6 +141,7 @@ describe("doctorAccounts.getCareLogs", () => {
     expect(await t.query(api.doctorAccounts.getCareLogs, { serverSecret: SECRET, ...args })).toEqual({
       food: [],
       insulin: [],
+      medicine: [],
     });
     await expect(
       t.query(api.doctorAccounts.getCareLogs, { serverSecret: "wrong", ...args, accessCode: CODE }),

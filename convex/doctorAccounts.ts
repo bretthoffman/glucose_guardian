@@ -337,14 +337,14 @@ export const getCareLogs = query({
     requireDoctorApiSecret(args.serverSecret);
     const code = normalizeAccessCode(args.accessCode);
     const profile = await findPatientProfileByDoctorCode(ctx, code);
-    if (!profile) return { food: [], insulin: [] };
+    if (!profile) return { food: [], insulin: [], medicine: [] };
     return await careLogsForUser(ctx, profile.userId, args.fromTimestamp, args.toTimestamp);
   },
 });
 
 /** A patient's food + insulin logs in [from, to], newest first, shaped for the portal (also portalTrial). */
 export async function careLogsForUser(ctx: QueryCtx | MutationCtx, patientUserId: Id<"users">, fromTimestamp: string, toTimestamp: string) {
-  const [foodRows, insulinRows] = await Promise.all([
+  const [foodRows, insulinRows, medicineRows] = await Promise.all([
     ctx.db
       .query("careFoodLogs")
       .withIndex("by_patient_time", (q) =>
@@ -357,6 +357,16 @@ export async function careLogsForUser(ctx: QueryCtx | MutationCtx, patientUserId
       .take(CARE_LOG_MAX),
     ctx.db
       .query("careInsulinLogs")
+      .withIndex("by_patient_time", (q) =>
+        q
+          .eq("patientUserId", patientUserId)
+          .gte("timestamp", fromTimestamp)
+          .lte("timestamp", toTimestamp),
+      )
+      .order("desc")
+      .take(CARE_LOG_MAX),
+    ctx.db
+      .query("careMedicineLogs")
       .withIndex("by_patient_time", (q) =>
         q
           .eq("patientUserId", patientUserId)
@@ -396,7 +406,17 @@ export async function careLogsForUser(ctx: QueryCtx | MutationCtx, patientUserId
     manualOverride: r.manualOverride,
     authorName: r.authorName,
   }));
-  return { food, insulin };
+  // Medicine given (context for unexplained spikes). The NDC stays out: the portal shows names.
+  const medicine = medicineRows.map((r) => ({
+    id: r.clientId,
+    timestamp: r.timestamp,
+    name: r.name,
+    detail: r.detail,
+    amount: r.amount,
+    reason: r.reason,
+    authorName: r.authorName,
+  }));
+  return { food, insulin, medicine };
 }
 
 /**

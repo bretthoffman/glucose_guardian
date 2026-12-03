@@ -27,6 +27,8 @@ import { isFastTrend, mapDexcomTrend, trendFromDiff, type TrendInfo } from "@/ut
 import { bannerKindFromSyncStatus, cgmDiagnosticMessage } from "@/utils/cgmDiagnosticMessages";
 import { CGMChart } from "@/components/CGMChart";
 import LogDetailModal, { type SelectedLog } from "@/components/LogDetailModal";
+import { MedicineDetailModal } from "@/components/LogMedicineModal";
+import type { MedicineEntry } from "@/context/AuthContext";
 import { canEditExistingLogs } from "@/utils/logEditPermission";
 import type { ChartEventMarker, PositionedChartMarker } from "@/utils/chartEventMarkers";
 import Colors from "@/constants/colors";
@@ -213,7 +215,7 @@ export default function HomeScreen() {
   const padScale = isPadPortrait ? 1.4 : 1;
   const c = useThemeColors();
   const { history, latestReading, bulkAddReadings, clearHistory, targetGlucose, notifyCgmSyncSuccess } = useGlucose();
-  const { profile, cgmConnection, emergencyContacts, alertPrefs, account, caregiverSession, isMinor, foodLog, insulinLog, isViewingLinkedPatient, viewingPatientName, exitViewingMode, accessCodeRole, accessCodePermissions, sessionExpired, signOut } = useAuth();
+  const { profile, cgmConnection, emergencyContacts, alertPrefs, account, caregiverSession, isMinor, foodLog, insulinLog, medicineLog, isViewingLinkedPatient, viewingPatientName, exitViewingMode, accessCodeRole, accessCodePermissions, sessionExpired, signOut } = useAuth();
 
   // ── Tapped-alert popup: notification taps land HERE with the alert text + a ready-made chat
   // prompt. Nothing is auto-sent — the popup offers Dismiss / Send to chat, it is gated by the
@@ -269,17 +271,22 @@ export default function HomeScreen() {
   const { scheme: homeScheme } = useTheme();
   const modalColors = homeScheme === "dark" ? Colors.dark : Colors.light;
   const [homeSelectedLog, setHomeSelectedLog] = useState<SelectedLog | null>(null);
+  const [homeSelectedMedicine, setHomeSelectedMedicine] = useState<MedicineEntry | null>(null);
   const homeChartMarkers = useMemo<ChartEventMarker[]>(
     () => [
       ...(insulinLog ?? []).map((i) => ({ timestamp: i.timestamp, kind: "insulin" as const, id: i.id })),
       ...(foodLog ?? []).map((f) => ({ timestamp: f.timestamp, kind: "food" as const, id: f.id })),
+      ...(medicineLog ?? []).map((m) => ({ timestamp: m.timestamp, kind: "medicine" as const, id: m.id })),
     ],
-    [insulinLog, foodLog],
+    [insulinLog, foodLog, medicineLog],
   );
   const openHomeMarkerLog = useCallback(
     (marker: PositionedChartMarker) => {
       if (!marker.id) return;
-      if (marker.kind === "insulin") {
+      if (marker.kind === "medicine") {
+        const hit = (medicineLog ?? []).find((m) => m.id === marker.id);
+        if (hit) setHomeSelectedMedicine(hit);
+      } else if (marker.kind === "insulin") {
         const hit = (insulinLog ?? []).find((i) => i.id === marker.id);
         if (hit) setHomeSelectedLog({ kind: "insulin", data: hit });
       } else {
@@ -287,7 +294,7 @@ export default function HomeScreen() {
         if (hit) setHomeSelectedLog({ kind: "food", data: hit });
       }
     },
-    [insulinLog, foodLog],
+    [insulinLog, foodLog, medicineLog],
   );
   // Same rule as the Log page — one definition, so the two surfaces can't drift.
   const canEditHomeLogs = canEditExistingLogs({
@@ -1449,6 +1456,16 @@ export default function HomeScreen() {
           colors={modalColors}
           canEdit={canEditHomeLogs}
           onClose={() => setHomeSelectedLog(null)}
+        />
+      )}
+      {homeSelectedMedicine && (
+        <MedicineDetailModal
+          key={homeSelectedMedicine.id}
+          entry={homeSelectedMedicine}
+          colors={modalColors}
+          canEdit={canEditHomeLogs}
+          byline={homeSelectedMedicine.authorUserId && homeSelectedMedicine.authorUserId === account?.convexUserId ? "by you" : homeSelectedMedicine.authorName ? `by ${homeSelectedMedicine.authorName}` : ""}
+          onClose={() => setHomeSelectedMedicine(null)}
         />
       )}
 

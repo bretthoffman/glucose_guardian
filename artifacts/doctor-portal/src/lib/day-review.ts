@@ -7,6 +7,7 @@ import type {
 import { glucoseStatus, zonesFromSnapshot, type GlucoseZones } from "./glucose-metrics";
 import { readingAfter, readingBefore, type EventReading } from "./meal-glucose";
 import { mealHasViewablePhoto } from "./meal-photo";
+import { medicineLabel, medicineOf } from "./medicine";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -66,9 +67,24 @@ export interface DayEvent {
 
 export interface DayMarker {
   ts: number;
-  kind: "meal" | "correction" | "insulin";
+  kind: "meal" | "correction" | "insulin" | "medicine";
   carbs: number | null;
   units: number | null;
+  /** Medicine markers: what was given ("Tylenol 5 mL"). */
+  label?: string;
+}
+
+/** Medicine given this day, with the glucose before and about 2 hours later (context only). */
+export interface DayMedicine {
+  id: string;
+  timestamp: string;
+  name: string;
+  amount: string | null;
+  reason: string | null;
+  detail: string | null;
+  by: string | null;
+  before: EventReading | null;
+  after: EventReading | null;
 }
 
 export interface DaySummary {
@@ -117,6 +133,7 @@ export interface DayReview {
   meals: DayMeal[];
   events: DayEvent[];
   markers: DayMarker[];
+  medicines: DayMedicine[];
   summary: DaySummary;
   flags: DayFlag[];
   patterns: DayPattern[];
@@ -435,14 +452,41 @@ export function buildDayReview(s: PatientSnapshot, key: string): DayReview {
   }
   events.sort((a, b) => ms(a.timestamp) - ms(b.timestamp));
 
-  const markers: DayMarker[] = events
-    .filter((e) => e.kind !== "insulin" || e.units != null)
-    .map((e) => ({
-      ts: ms(e.timestamp),
-      kind: e.kind,
-      carbs: e.carbs,
-      units: e.units,
-    }));
+  const medicines: DayMedicine[] = medicineOf(s)
+    .filter((m) => dayKeyOf(m.timestamp) === key)
+    .sort((a, b) => ms(a.timestamp) - ms(b.timestamp))
+    .map((m) => {
+      const t = ms(m.timestamp);
+      return {
+        id: m.id,
+        timestamp: m.timestamp,
+        name: m.name,
+        amount: m.amount ?? null,
+        reason: m.reason ?? null,
+        detail: m.detail ?? null,
+        by: m.authorName ?? null,
+        before: readingBefore(allReadings, t),
+        after: readingAfter(allReadings, t),
+      };
+    });
+
+  const markers: DayMarker[] = [
+    ...events
+      .filter((e) => e.kind !== "insulin" || e.units != null)
+      .map((e) => ({
+        ts: ms(e.timestamp),
+        kind: e.kind,
+        carbs: e.carbs,
+        units: e.units,
+      })),
+    ...medicines.map((m) => ({
+      ts: ms(m.timestamp),
+      kind: "medicine" as const,
+      carbs: null,
+      units: null,
+      label: medicineLabel({ name: m.name, amount: m.amount ?? undefined }),
+    })),
+  ];
 
   // Summary
   const values = readings.map((r) => r.value);
@@ -484,6 +528,7 @@ export function buildDayReview(s: PatientSnapshot, key: string): DayReview {
     meals,
     events,
     markers,
+    medicines,
     summary,
     flags: buildFlags(meals, insulin, zones),
     patterns: buildPatterns(readings, zones),
