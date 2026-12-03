@@ -28,6 +28,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-02b",
+    date: "2026-12-02",
+    items: [
+      {
+        icon: "zap",
+        title: "Log Medicine shortcut",
+        body: "Add a Log Medicine button to your Glucose screen: Dashboard, then Shortcuts. It opens Log Medicine right there, scanner included. Medicine is also in the Add Entry shortcut's list now.",
+      },
+    ],
+  },
+  {
     id: "2026-12-02",
     date: "2026-12-02",
     items: [

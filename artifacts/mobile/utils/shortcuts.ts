@@ -32,9 +32,10 @@ export type ShortcutIcon =
   // MaterialCommunityIcons (Feather has no needle, blood drop or timer); see shortcutIconFamily.
   | "needle"
   | "water-plus-outline"
-  | "timer-outline";
+  | "timer-outline"
+  | "pill";
 
-const MCI_ICONS: ShortcutIcon[] = ["needle", "water-plus-outline", "timer-outline"];
+const MCI_ICONS: ShortcutIcon[] = ["needle", "water-plus-outline", "timer-outline", "pill"];
 /** Which icon set draws this icon. */
 export function shortcutIconFamily(icon: ShortcutIcon): "feather" | "mci" {
   return MCI_ICONS.includes(icon) ? "mci" : "feather";
@@ -44,7 +45,7 @@ export type ShortcutTarget =
   /** The dose calculator page. */
   | { kind: "insulin" }
   /** The Logs page; `add` opens it with the Add menu open, or straight into one of its pop-ups. */
-  | { kind: "logs"; add?: "menu" | "insulin" | "stick" | "low" }
+  | { kind: "logs"; add?: "menu" | "insulin" | "stick" | "low" | "medicine" }
   | { kind: "settings" }
   | { kind: "help" }
   | { kind: "food" }
@@ -78,6 +79,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: "logInsulin", title: "Log Insulin", icon: "needle", color: "#5CB8FF", target: { kind: "logs", add: "insulin" } },
   { id: "fingerStick", title: "Finger Stick", icon: "water-plus-outline", color: "#FF8A80", target: { kind: "logs", add: "stick" } },
   { id: "treatedLow", title: "Treated a Low", icon: "timer-outline", color: "#FF7A76", target: { kind: "logs", add: "low" } },
+  { id: "logMedicine", title: "Log Medicine", icon: "pill", color: "#B9A4FF", target: { kind: "logs", add: "medicine" } },
   { id: "sensor", title: "Sensor", icon: "target", color: "#5CB8FF", target: { kind: "dashboard", section: "sensor" } },
   { id: "carePlan", title: "Care Plan", icon: "clipboard", color: "#8FC9FF", target: { kind: "dashboard", section: "carePlan" } },
   { id: "dayRecap", title: "Day Recap", icon: "send", color: "#7DE3B9", target: { kind: "dashboard", section: "dayRecap" } },

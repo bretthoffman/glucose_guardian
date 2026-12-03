@@ -30,7 +30,7 @@ describe("shortcuts", () => {
 
   it("a guardian can add every shortcut", () => {
     expect(ids(availableShortcuts(guardian))).toEqual([
-      "addEntry", "logInsulin", "fingerStick", "treatedLow", "sensor", "carePlan", "logs", "dose", "food", "messages", "chatHistory", "doctor", "doctorCode", "handoff",
+      "addEntry", "logInsulin", "fingerStick", "treatedLow", "logMedicine", "sensor", "carePlan", "logs", "dose", "food", "messages", "chatHistory", "doctor", "doctorCode", "handoff",
       "careCircle", "a1c", "insulinSettings", "notifications", "emergency", "settings", "help",
     ]);
   });
@@ -42,15 +42,15 @@ describe("shortcuts", () => {
       dashboard: dashboardSectionVisibility({ ...parent, caregiverSession: true, isChildMode: true, careCode: true }),
     };
     expect(ids(availableShortcuts(nurse))).toEqual([
-      "addEntry", "logInsulin", "fingerStick", "treatedLow", "sensor", "carePlan", "dayRecap", "logs", "food", "messages", "chatHistory", "notifications", "settings", "help",
+      "addEntry", "logInsulin", "fingerStick", "treatedLow", "logMedicine", "sensor", "carePlan", "dayRecap", "logs", "food", "messages", "chatHistory", "notifications", "settings", "help",
     ]);
     // Without the chat grant: no Messages or chat history.
     expect(ids(availableShortcuts({ ...nurse, canChat: false }))).toEqual([
-      "addEntry", "logInsulin", "fingerStick", "treatedLow", "sensor", "carePlan", "dayRecap", "logs", "food", "notifications", "settings", "help",
+      "addEntry", "logInsulin", "fingerStick", "treatedLow", "logMedicine", "sensor", "carePlan", "dayRecap", "logs", "food", "notifications", "settings", "help",
     ]);
     // Without the log grant: none of the logging shortcuts.
     const noLog = ids(availableShortcuts({ ...nurse, canOpenLogs: false }));
-    for (const id of ["addEntry", "logInsulin", "fingerStick", "treatedLow", "logs"]) expect(noLog).not.toContain(id);
+    for (const id of ["addEntry", "logInsulin", "fingerStick", "treatedLow", "logMedicine", "logs"]) expect(noLog).not.toContain(id);
   });
 
   it("a personal account has no Handoff; the doctor gets none at all", () => {

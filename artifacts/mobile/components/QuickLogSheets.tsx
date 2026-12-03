@@ -4,7 +4,8 @@
  * - Log Insulin → the Log Insulin pop-up
  * - Finger Stick → the Finger Stick pop-up
  * - Treated a Low → log what was given and start the recheck timer (TreatLowModal)
- * - Add Entry → a small menu (Insulin Log, Food Log, Finger Stick, Treated a Low), then that pop-up
+ * - Log Medicine → the Log Medicine pop-up (with Scan the bottle)
+ * - Add Entry → a small menu (Insulin Log, Food Log, Finger Stick, Treated a Low, Medicine), then that pop-up
  *
  * They're the same pop-ups as on the Log page (caregiver confirmation and the stacking check
  * included), logging to today.
@@ -19,6 +20,7 @@ import { DashboardSectionModal } from "@/components/DashboardSectionModal";
 import LogFingerStickModal from "@/components/LogFingerStickModal";
 import LogFoodModal from "@/components/LogFoodModal";
 import LogInsulinModal from "@/components/LogInsulinModal";
+import LogMedicineModal from "@/components/LogMedicineModal";
 import TreatLowModal from "@/components/TreatLowModal";
 import { CardShade } from "@/components/Shade";
 import { DOSE_INSULIN_TYPE_STORAGE_KEY } from "@/constants/storage-keys";
@@ -27,7 +29,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { startOfLocalDay } from "@/utils/localDayBoundaries";
 
-export type QuickLogKind = "menu" | "insulin" | "stick" | "low";
+export type QuickLogKind = "menu" | "insulin" | "stick" | "low" | "medicine";
 type Sheet = QuickLogKind | "food" | null;
 
 /** iOS can't present a pop-up while another is still sliding away. */
@@ -52,7 +54,7 @@ export default function QuickLogSheets({ request }: { request: { kind: QuickLogK
     setDay(startOfLocalDay(new Date()));
     setSheet(request.kind);
     // The insulin picked on the calculator is the default, as on the Log page.
-    if (request.kind !== "stick") {
+    if (request.kind !== "stick" && request.kind !== "medicine") {
       AsyncStorage.getItem(DOSE_INSULIN_TYPE_STORAGE_KEY)
         .then((v) => setCalcLabel(v))
         .catch(() => {});
@@ -88,7 +90,8 @@ export default function QuickLogSheets({ request }: { request: { kind: QuickLogK
             <MenuRow icon="needle" color={COLORS.primary} label="Insulin Log" onPress={() => pick("insulin")} colors={colors} />
             <MenuRow icon="silverware-fork-knife" color={COLORS.accent} label="Food Log" onPress={() => pick("food")} colors={colors} />
             <MenuRow icon="water-plus-outline" color={COLORS.primary} label="Finger Stick" onPress={() => pick("stick")} colors={colors} />
-            <MenuRow icon="timer-outline" color={COLORS.danger} label="Treated a Low" onPress={() => pick("low")} colors={colors} last />
+            <MenuRow icon="timer-outline" color={COLORS.danger} label="Treated a Low" onPress={() => pick("low")} colors={colors} />
+            <MenuRow icon="pill" color={COLORS.medicine} label="Medicine" onPress={() => pick("medicine")} colors={colors} last />
           </View>
         </View>
       </DashboardSectionModal>
@@ -106,6 +109,7 @@ export default function QuickLogSheets({ request }: { request: { kind: QuickLogK
       <LogFoodModal visible={sheet === "food"} onClose={close} selectedDay={day} colors={colors} onLogged={logged} />
       {/* Stays open after logging to show how the meter compared with the CGM; Done closes it. */}
       <LogFingerStickModal visible={sheet === "stick"} onClose={close} selectedDay={day} colors={colors} />
+      <LogMedicineModal visible={sheet === "medicine"} onClose={close} selectedDay={day} colors={colors} />
     </>
   );
 }
@@ -118,7 +122,7 @@ function MenuRow({
   colors,
   last,
 }: {
-  icon: "needle" | "silverware-fork-knife" | "water-plus-outline" | "timer-outline";
+  icon: "needle" | "silverware-fork-knife" | "water-plus-outline" | "timer-outline" | "pill";
   color: string;
   label: string;
   onPress: () => void;

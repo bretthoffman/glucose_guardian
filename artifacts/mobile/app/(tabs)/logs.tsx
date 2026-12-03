@@ -73,7 +73,7 @@ export default function LogsScreen() {
         <LogHistory
           colors={colors}
           openAddMenuKey={linkParams.add ? `${linkParams.add}:${linkParams.t ?? ""}` : undefined}
-          openAddKind={linkParams.add === "insulin" || linkParams.add === "stick" ? linkParams.add : "menu"}
+          openAddKind={linkParams.add === "insulin" || linkParams.add === "stick" || linkParams.add === "medicine" ? linkParams.add : "menu"}
           restrictToDay={caregiverSession}
           insulinOptions={insulinOptions}
           selectedInsulinLabel={insulinLabel}
