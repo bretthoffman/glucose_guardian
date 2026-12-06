@@ -32,6 +32,7 @@ import HandoffPanel from "@/components/HandoffPanel";
 import CarePlanPanel from "@/components/CarePlanPanel";
 import SensorPanel from "@/components/SensorPanel";
 import { useSensor } from "@/hooks/useSensor";
+import { useSensorCountdownShown } from "@/hooks/useSensorCountdownPref";
 import { shortLeft } from "../../../../convex/sensorLogic";
 import { DayRecapPanel } from "@/components/DayRecap";
 import { useCareCode } from "@/hooks/useCareCode";
@@ -216,15 +217,20 @@ export default function DashboardScreen() {
   const careCode = useCareCode();
   // The Sensor row's "7d 23h left" (or grace / ended) on the right.
   const { status: sensorStatusNow } = useSensor();
-  const sensorRowText = sensorStatusNow
-    ? sensorStatusNow.phase === "warmup"
-      ? "Warming up"
-      : sensorStatusNow.phase === "grace"
-        ? `Grace · ${shortLeft(sensorStatusNow.msLeft)}`
-        : sensorStatusNow.phase === "expired"
-          ? "Ended"
-          : `${shortLeft(sensorStatusNow.msLeft)} left`
-    : null;
+  // Honors the Sensor panel's corner switch (device-local display preference): hidden means no
+  // row text at all — including the red "Ended" — while the sensor data itself keeps counting.
+  const [sensorCountdownShown] = useSensorCountdownShown();
+  const sensorRowText = !sensorCountdownShown
+    ? null
+    : sensorStatusNow
+      ? sensorStatusNow.phase === "warmup"
+        ? "Warming up"
+        : sensorStatusNow.phase === "grace"
+          ? `Grace · ${shortLeft(sensorStatusNow.msLeft)}`
+          : sensorStatusNow.phase === "expired"
+            ? "Ended"
+            : `${shortLeft(sensorStatusNow.msLeft)} left`
+      : null;
   const sensorRowTone =
     sensorStatusNow?.phase === "grace" || sensorStatusNow?.phase === "expired"
       ? COLORS.danger
