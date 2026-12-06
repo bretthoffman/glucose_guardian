@@ -28,6 +28,22 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-06",
+    date: "2026-12-06",
+    items: [
+      {
+        icon: "toggle-right",
+        title: "Quiet the sensor countdown",
+        body: "Taking a break from sensors? Sensor ended no longer has to sit on your Glucose page. In Dashboard, Sensor, a small switch in the corner hides the countdown there. Nothing is erased: turn it back on any time, even days later, and your sensor's real time left shows again.",
+      },
+      {
+        icon: "camera",
+        title: "Tidier Food page",
+        body: "Estimate Carbs now appears once you start typing a food, and while a photo is being read there is just one Analyzing window, with your photo inside it.",
+      },
+    ],
+  },
+  {
     id: "2026-12-02b",
     date: "2026-12-02",
     items: [

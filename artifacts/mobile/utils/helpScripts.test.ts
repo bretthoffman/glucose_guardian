@@ -36,9 +36,10 @@ describe("help walkthrough scripts", () => {
       for (const s of steps) for (const e of s.effects ?? []) expect(HELP_EFFECTS).toContain(e);
   });
 
-  it("no step needs a view effect anymore (the Log view became its own Logs tab)", () => {
-    expect(HELP_EFFECTS).toHaveLength(0);
+  it("only the Food estimate step carries the estimate-visibility effect", () => {
+    expect(HELP_EFFECTS).toEqual(["food.estimateVisible"]);
     for (const steps of Object.values(HELP_SCRIPTS))
-      for (const s of steps) expect(s.effects ?? []).toHaveLength(0);
+      for (const s of steps)
+        expect((s.effects ?? []).includes("food.estimateVisible")).toBe(s.id === "food.estimate");
   });
 });

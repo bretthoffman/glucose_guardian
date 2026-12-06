@@ -20,9 +20,9 @@ export type HelpStep = {
 
 export type HelpPageId = "home" | "insulin" | "food" | "logs" | "chat" | "dashboard";
 
-/** Every effect a script may carry — pages switch on these; the test pins the set. Empty since the
- * Log view became its own Logs tab (no in-page view state left to flip); the machinery stays. */
-export const HELP_EFFECTS = [] as const;
+/** Every effect a script may carry — pages switch on these; the test pins the set. The Food page
+ * shows its Estimate Carbs button (hidden while the search field is empty) for its tour step. */
+export const HELP_EFFECTS = ["food.estimateVisible"] as const;
 
 const home: HelpStep[] = [
   {
@@ -214,8 +214,9 @@ const food: HelpStep[] = [
     id: "food.estimate",
     anchor: "food.estimate",
     title: "Estimate Carbs",
+    effects: ["food.estimateVisible"],
     text:
-      "Runs the lookup for what you typed. The result card shows the carbs (tap the number to correct it), How many (ate 3 but the photo shows 1? Tap plus and the carbs triple), a spike forecast, and buttons to calculate insulin for it or log it as a meal. Tap the heart to add it to your Favorites. If the app does not know a food, it says so and asks you to type the carbs instead of guessing.",
+      "Runs the lookup for what you typed. The button appears once you start typing a food. The result card shows the carbs (tap the number to correct it), How many (ate 3 but the photo shows 1? Tap plus and the carbs triple), a spike forecast, and buttons to calculate insulin for it or log it as a meal. Tap the heart to add it to your Favorites. If the app does not know a food, it says so and asks you to type the carbs instead of guessing.",
   },
   {
     id: "food.mealTip",
@@ -327,7 +328,7 @@ const dashboard: HelpStep[] = [
     anchor: "dashboard.sensor",
     title: "Sensor",
     text:
-      "Counts down your CGM sensor: days left, the warm-up, the last day and Dexcom's 12-hour grace period. Libre fills it in by itself. For Dexcom, tap New sensor when you put one on, or say Yes when the app asks after the warm-up. Tap Scan the sensor and point the camera at the square code on the applicator or box to save its serial number and pairing code. Pick where it went on to rotate spots, keep count of sensors left in the box, and tap Sensor stopped early if it fails, for the maker's free replacement page. Everyone in the circle sees the same countdown and gets a reminder the evening before it ends.",
+      "Counts down your CGM sensor: days left, the warm-up, the last day and Dexcom's 12-hour grace period. Libre fills it in by itself. For Dexcom, tap New sensor when you put one on, or say Yes when the app asks after the warm-up. Tap Scan the sensor and point the camera at the square code on the applicator or box to save its serial number and pairing code. Pick where it went on to rotate spots, keep count of sensors left in the box, and tap Sensor stopped early if it fails, for the maker's free replacement page. Everyone in the circle sees the same countdown and gets a reminder the evening before it ends. The small switch in the corner of the Sensor window hides the countdown on the Glucose page, handy when a sensor ends and you take a break; nothing is erased, and turning it back on shows the real time left.",
   },
   {
     id: "dashboard.carePlan",

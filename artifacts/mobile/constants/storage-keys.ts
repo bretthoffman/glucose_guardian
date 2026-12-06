@@ -46,3 +46,10 @@ export const FAVORITE_FOODS_STORAGE_KEY = "@gluco_guardian_favorite_foods";
  * Intentionally NOT cleared on sign-out: "first time" is per DEVICE, not per account.
  */
 export const HELP_INTRO_SEEN_STORAGE_KEY = "@gluco_guardian_help_intro_seen";
+
+/**
+ * Device-level: "1" hides the sensor countdown line on the Glucose page's CGM chip (the wordless
+ * corner switch in Dashboard → Sensor). Display-only: sensor data, dates and reminders are never
+ * touched, so clearing this shows the sensor's REAL remaining time again. Absent = shown.
+ */
+export const SENSOR_COUNTDOWN_HIDDEN_STORAGE_KEY = "@gluco_guardian_sensor_countdown_hidden";

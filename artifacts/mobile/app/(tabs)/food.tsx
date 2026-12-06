@@ -356,7 +356,7 @@ export default function FoodScreen() {
   const toggleFavorite = (name: string, carbs?: number) =>
     isQuickFood(quickFoods, name) ? confirmRemoveFavorite(name) : addFavorite(name, carbs);
   // ── Help Mode wiring (refs only; see context/HelpContext + utils/helpScripts). ──
-  useHelpPage();
+  const { activeEffects: foodHelpEffects } = useHelpPage();
   const helpScrollRef = useRef<import("react-native").ScrollView>(null);
   const helpScrollProps = useHelpScroll("food", helpScrollRef);
   const helpScan = useHelpAnchor("food.scan");
@@ -865,7 +865,18 @@ export default function FoodScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* ── Scan panel: one big tinted card, a round camera button in the middle. Whole card taps. ── */}
+        {/* ── Scan panel: one big tinted card, a round camera button in the middle. Whole card
+            taps. While the AI reads a photo, the photo itself (with one "Analyzing..." overlay)
+            takes this exact spot — ONE window during analysis, not two stacked ones. ── */}
+        {isAnalyzingPhoto && photoUri ? (
+          <View style={[styles.photoPreview, styles.photoPreviewTop, { borderColor: colors.border }]}>
+            <Image source={{ uri: photoUri }} style={styles.photoImage} resizeMode="cover" />
+            <View style={styles.photoOverlay}>
+              <ActivityIndicator color="#fff" size="large" />
+              <Text style={styles.photoOverlayText}>Analyzing...</Text>
+            </View>
+          </View>
+        ) : (
         <Pressable
           ref={helpScan}
           style={({ pressed }) => [
@@ -880,23 +891,18 @@ export default function FoodScreen() {
           <TintShade color={COLORS.primary} radius={20} />
           <View style={[styles.scanIcon, { backgroundColor: COLORS.primary }]}>
             <AccentShade radius={36} />
-            {isAnalyzingPhoto ? <ActivityIndicator color="#fff" size="large" /> : <Feather name="camera" size={30} color="#fff" />}
+            <Feather name="camera" size={30} color="#fff" />
           </View>
-          <Text style={[styles.scanTitle, { color: colors.text }]}>{isAnalyzingPhoto ? "Analyzing…" : "Scan or Take a Photo"}</Text>
+          <Text style={[styles.scanTitle, { color: colors.text }]}>Scan or Take a Photo</Text>
           <Text style={[styles.scanSub, { color: colors.textSecondary }]}>Log your meal in seconds</Text>
         </Pressable>
+        )}
 
-        {/* Top preview only while analyzing — once the analysis card is up, its inline photo is
-            the single representation of the meal on the page. */}
-        {photoUri && !result && (
+        {/* A photo kept on screen outside the analyzing phase (a read that failed without opening
+            manual entry) — plain, no overlay; the analyzing state lives up top now. */}
+        {photoUri && !result && !isAnalyzingPhoto && (
           <View style={[styles.photoPreview, { borderColor: colors.border }]}>
             <Image source={{ uri: photoUri }} style={styles.photoImage} resizeMode="cover" />
-            {isAnalyzingPhoto && (
-              <View style={styles.photoOverlay}>
-                <ActivityIndicator color="#fff" size="large" />
-                <Text style={styles.photoOverlayText}>AI analyzing food...</Text>
-              </View>
-            )}
           </View>
         )}
 
@@ -935,6 +941,10 @@ export default function FoodScreen() {
           </Pressable>
         </View>
 
+        {/* Estimate Carbs appears only once there's something to estimate: typing the first letter
+            (or a Quick Lookup tap, which types the name and flips to "Estimating...") brings it in;
+            clearing the field hides it again. The Help tour shows it via the step's effect. */}
+        {(query.trim().length > 0 || isLoading || foodHelpEffects.includes("food.estimateVisible")) && (
         <Pressable
           ref={helpEstimate}
           style={({ pressed }) => [
@@ -954,6 +964,7 @@ export default function FoodScreen() {
             {isLoading ? "Estimating..." : "Estimate Carbs"}
           </Text>
         </Pressable>
+        )}
 
         {!!error && (
           <View style={[styles.errorBox, { backgroundColor: COLORS.dangerLight }]}>
@@ -1697,6 +1708,8 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
   },
+  /** In the scan card's top slot while analyzing: match the card's 10pt rhythm below. */
+  photoPreviewTop: { marginBottom: 10 },
   photoPreview: {
     borderRadius: 16,
     overflow: "hidden",

@@ -62,6 +62,7 @@ import QuickLogSheets, { type QuickLogKind } from "@/components/QuickLogSheets";
 import ShortcutPanelSheets from "@/components/ShortcutPanelSheets";
 import RecheckTimerCard from "@/components/RecheckTimerCard";
 import { useSensor } from "@/hooks/useSensor";
+import { useSensorCountdownShown } from "@/hooks/useSensorCountdownPref";
 import { sensorBadge } from "../../../../convex/sensorLogic";
 import type { OverGlucoseSection } from "@/utils/shortcuts";
 import { useHelpAnchor, useHelpPage, useHelpScroll } from "@/context/HelpContext";
@@ -224,7 +225,10 @@ export default function HomeScreen() {
   const { alertMsg, alertPrompt, alertTs, askSensor } = useLocalSearchParams<{ alertMsg?: string; alertPrompt?: string; alertTs?: string; askSensor?: string }>();
   // The sensor countdown's small line under "Dexcom" (and the viewer's own Sensor chip).
   const { status: sensorStatusNow, spec: sensorSpec } = useSensor();
-  const sensorLine = sensorBadge(sensorStatusNow);
+  // Gated at the SOURCE so both chips below (owner and viewer) honor the Dashboard → Sensor
+  // corner switch; display-only, the sensor record itself keeps counting (hooks/useSensorCountdownPref).
+  const [sensorCountdownShown] = useSensorCountdownShown();
+  const sensorLine = sensorCountdownShown ? sensorBadge(sensorStatusNow) : null;
   const sensorLineColor = sensorLine?.tone === "danger" ? "#FF6B66" : sensorLine?.tone === "warn" ? "#FFB25C" : undefined;
   const shownAlertTsRef = useRef<string | null>(null);
   const waitGate =

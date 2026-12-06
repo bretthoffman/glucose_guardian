@@ -1466,7 +1466,9 @@ export default function InsulinScreen() {
           sheet (start new, edit, History). The strip up top stays a pure calculator selector. ── */}
       {!doctorSession && (
         <View ref={helpMyInsulin} collapsable={false} style={styles.pensStripRow}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.insulinStripChips} style={{ flex: 1 }}>
+          {/* marginRight -4 halves the visible gap to the arrow: the viewport extends under the
+              row gap, so the last chip's cut-off reaches closer before the chevron. */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.insulinStripChips} style={{ flex: 1, marginRight: -4 }}>
             {stripPens.length === 0 ? (
               <Pressable
                 accessibilityRole="button"
@@ -1509,7 +1511,9 @@ export default function InsulinScreen() {
             accessibilityLabel="Open My Insulin"
             hitSlop={10}
             onPress={openPensSheet}
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, padding: 2 })}
+            // marginRight -4 lands the glyph's visual right edge on the content edge, level with
+            // the cards above and below (the glyph carries its own internal whitespace).
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1, paddingVertical: 2, paddingLeft: 2, marginRight: -4 })}
           >
             <Feather name="chevron-right" size={18} color={colors.textMuted} />
           </Pressable>

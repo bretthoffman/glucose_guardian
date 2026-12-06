@@ -11,7 +11,8 @@ import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useMutation } from "convex/react";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { useSensorCountdownShown } from "@/hooks/useSensorCountdownPref";
 import Colors, { COLORS } from "@/constants/colors";
 import { AccentShade, CardShade } from "@/components/Shade";
 import SensorScanner from "@/components/SensorScanner";
@@ -62,6 +63,7 @@ export default function SensorPanel({
 }) {
   const { data, sensor, status, spec, args } = useSensor();
   const { cgmConnection } = useAuth();
+  const [countdownShown, setCountdownShown] = useSensorCountdownShown();
   const [view, setView] = useState<View_>(startIn === "connect" ? "new" : "card");
   const endEarly = useMutation(api.sensor.endEarly);
   const setSupply = useMutation(api.sensor.setSupply);
@@ -110,6 +112,17 @@ export default function SensorPanel({
   return (
     <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <CardShade radius={16} />
+      {/* Wordless corner switch: show or hide the sensor countdown on the Glucose page. Display
+          preference only, per device — the sensor record and its dates keep counting untouched,
+          so flipping it back on (even days later) shows the real remaining time. Lives here so a
+          lingering red "Sensor ended" can be quieted from the window that explains it. */}
+      <Switch
+        accessibilityLabel="Show the sensor countdown on the Glucose page"
+        value={countdownShown}
+        onValueChange={setCountdownShown}
+        trackColor={{ true: COLORS.success, false: colors.backgroundTertiary }}
+        style={styles.countdownSwitch}
+      />
       {endedEarly && last ? (
         <View style={{ gap: 10 }}>
           <Text style={[styles.kicker, { color: COLORS.danger }]}>SENSOR STOPPED EARLY</Text>
@@ -478,6 +491,7 @@ function SensorForm({
 
 const styles = StyleSheet.create({
   card: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 14 },
+  countdownSwitch: { position: "absolute", top: 12, right: 12, zIndex: 1 },
   title: { fontSize: 19, fontWeight: "800" },
   kicker: { fontSize: 12, fontWeight: "700", letterSpacing: 0.8 },
   big: { fontSize: 22, fontWeight: "800" },
