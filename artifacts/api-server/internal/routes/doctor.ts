@@ -330,6 +330,19 @@ function routeParam(value: string | string[] | undefined): string {
 }
 
 /**
+ * The patient access code for a /patient/:accessCode route. Prefers the X-Patient-Code
+ * header so clients can stop putting codes in request PATHS (which land in function logs);
+ * the path param stays as the fallback for current bundles. A placeholder path segment
+ * ("_") plus the header is the target end state.
+ */
+function patientCodeFrom(req: Request): string {
+  const header = req.headers["x-patient-code"];
+  const fromHeader = (Array.isArray(header) ? header[0] : header)?.trim();
+  if (fromHeader) return fromHeader;
+  return routeParam((req.params as Record<string, string | string[] | undefined>).accessCode);
+}
+
+/**
  * Snapshot for a linked patient whose phone hasn't pushed a doctor sync yet (linking only needs
  * the doctor code): their server-side profile and nothing else — the freshness overlay adds the
  * day's glucose and the portal pulls the logged history from /logs. Null when the code is unknown
@@ -865,7 +878,7 @@ router.delete("/me/patients/:accessCode", requireDoctorAuth, (req, res) => {
       const result = await client.mutation(api.doctorAccounts.revokeLink, {
         serverSecret: getConvexDoctorApiSecret(),
         doctorId: asDoctorId(doctorId),
-        accessCode: routeParam(req.params.accessCode),
+        accessCode: patientCodeFrom(req),
       });
       res.json(result);
     } catch (e) {
@@ -886,12 +899,28 @@ router.post("/me/pin", requireDoctorAuth, (req, res) => {
   void (async () => {
     try {
       const { doctorId } = req as DoctorAuthedRequest;
-      const { pinHash } = req.body as { pinHash?: string };
-      if (!pinHash || typeof pinHash !== "string") {
-        res.status(400).json({ error: "pinHash is required" });
+      const { pin, pinHash } = req.body as { pin?: string; pinHash?: string };
+      const client = createConvexDoctorAccountsClient();
+      if (typeof pin === "string" && pin.length > 0) {
+        // Current bundles send the raw PIN; the server stores an scrypt digest (never the pin).
+        const r = (await client.action(api.doctorAuthActions.setPinSecure, {
+          serverSecret: getConvexDoctorApiSecret(),
+          doctorId: asDoctorId(doctorId),
+          pin,
+        })) as { ok: boolean };
+        if (!r.ok) {
+          res.status(400).json({ error: "PIN must be 4 to 8 digits" });
+          return;
+        }
+        res.json({ ok: true });
         return;
       }
-      const client = createConvexDoctorAccountsClient();
+      if (!pinHash || typeof pinHash !== "string") {
+        res.status(400).json({ error: "pin is required" });
+        return;
+      }
+      // Older bundle mid-rollout: store its browser-computed hash; the first verify with a raw
+      // pin upgrades it to an scrypt digest server-side.
       await client.mutation(api.doctorAccounts.setPin, {
         serverSecret: getConvexDoctorApiSecret(),
         doctorId: asDoctorId(doctorId),
@@ -909,17 +938,20 @@ router.post("/me/pin/verify", requireDoctorAuth, (req, res) => {
   void (async () => {
     try {
       const { doctorId } = req as DoctorAuthedRequest;
-      const { pinHash } = req.body as { pinHash?: string };
-      if (!pinHash || typeof pinHash !== "string") {
-        res.status(400).json({ error: "pinHash is required" });
+      const { pin, pinHash } = req.body as { pin?: string; pinHash?: string };
+      if ((typeof pin !== "string" || pin.length === 0) && (typeof pinHash !== "string" || pinHash.length === 0)) {
+        res.status(400).json({ error: "pin is required" });
         return;
       }
       const client = createConvexDoctorAccountsClient();
-      const result = await client.query(api.doctorAccounts.verifyPin, {
+      // Server-side verification, throttled per doctor (5 wrong → 15 min lock). Accepts the raw
+      // pin from current bundles or the legacy browser hash from bundles mid-rollout.
+      const result = (await client.action(api.doctorAuthActions.verifyPinSecure, {
         serverSecret: getConvexDoctorApiSecret(),
         doctorId: asDoctorId(doctorId),
-        pinHash,
-      });
+        ...(typeof pin === "string" && pin.length > 0 ? { pin } : {}),
+        ...(typeof pinHash === "string" && pinHash.length > 0 ? { legacyPinHash: pinHash } : {}),
+      })) as { valid: boolean; hasPin: boolean; retryAfterMs?: number };
       res.json(result);
     } catch (e) {
       console.error("[doctor] POST /me/pin/verify", e);
@@ -1057,7 +1089,7 @@ router.get(
     try {
       const code =
         (req as DoctorAuthedRequest).doctorAccessCode ??
-        normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+        normalizeDoctorAccessCode(patientCodeFrom(req));
 
       if (isConvexDoctorConfigured()) {
         const client = createConvexDoctorHttpClient();
@@ -1160,7 +1192,7 @@ router.get(
       try {
         const code =
           (req as DoctorAuthedRequest).doctorAccessCode ??
-          normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+          normalizeDoctorAccessCode(patientCodeFrom(req));
 
         const fromMs = Date.parse(String(req.query.from ?? ""));
         const toMs = Date.parse(String(req.query.to ?? ""));
@@ -1199,7 +1231,7 @@ router.get(
       try {
         const code =
           (req as DoctorAuthedRequest).doctorAccessCode ??
-          normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+          normalizeDoctorAccessCode(patientCodeFrom(req));
 
         const fromMs = Date.parse(String(req.query.from ?? ""));
         const toMs = Date.parse(String(req.query.to ?? ""));
@@ -1253,7 +1285,7 @@ router.get(
       try {
         const code =
           (req as DoctorAuthedRequest).doctorAccessCode ??
-          normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+          normalizeDoctorAccessCode(patientCodeFrom(req));
         const client = createConvexDoctorAccountsClient();
         const result = await client.query(api.mealHigh.forDoctor, {
           serverSecret: getConvexDoctorApiSecret(),
@@ -1290,7 +1322,7 @@ router.get(
       try {
         const code =
           (req as DoctorAuthedRequest).doctorAccessCode ??
-          normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+          normalizeDoctorAccessCode(patientCodeFrom(req));
         const clientId = routeParam(req.params.clientId);
         if (!clientId || clientId.length > 200) {
           res.status(400).json({ error: "Invalid entry id" });
@@ -1346,7 +1378,7 @@ router.get(
       try {
         const authed = req as DoctorAuthedRequest;
         const code =
-          authed.doctorAccessCode ?? normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+          authed.doctorAccessCode ?? normalizeDoctorAccessCode(patientCodeFrom(req));
         const result = await createConvexDoctorAccountsClient().query(
           api.doctorAccounts.getCaregiverTitles,
           { serverSecret: getConvexDoctorApiSecret(), doctorId: asDoctorId(authed.doctorId), accessCode: code },
@@ -1370,7 +1402,7 @@ router.put(
       try {
         const authed = req as DoctorAuthedRequest;
         const code =
-          authed.doctorAccessCode ?? normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+          authed.doctorAccessCode ?? normalizeDoctorAccessCode(patientCodeFrom(req));
         const { name, title, detail } = req.body as {
           name?: unknown;
           title?: unknown;
@@ -1409,7 +1441,7 @@ function doctorCircleArgs(req: DoctorAuthedRequest) {
   return {
     serverSecret: getConvexDoctorApiSecret(),
     doctorId: asDoctorId(req.doctorId),
-    accessCode: req.doctorAccessCode ?? normalizeDoctorAccessCode(routeParam(req.params.accessCode)),
+    accessCode: req.doctorAccessCode ?? normalizeDoctorAccessCode(patientCodeFrom(req)),
   };
 }
 
@@ -1533,7 +1565,7 @@ router.get(
       try {
         const code =
           (req as DoctorAuthedRequest).doctorAccessCode ??
-          normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+          normalizeDoctorAccessCode(patientCodeFrom(req));
         const client = createConvexDoctorAccountsClient();
         const result = await client.query(api.doctorAccounts.listAccessLog, {
           serverSecret: getConvexDoctorApiSecret(),
@@ -1557,7 +1589,7 @@ router.post(
       try {
         const authed = req as DoctorAuthedRequest;
         const code =
-          authed.doctorAccessCode ?? normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+          authed.doctorAccessCode ?? normalizeDoctorAccessCode(patientCodeFrom(req));
         const { value, measuredAt } = req.body as { value?: number; measuredAt?: string };
         if (typeof value !== "number" || value < 3 || value > 20) {
           res.status(400).json({ error: "value must be an A1C percentage between 3 and 20" });
@@ -1626,7 +1658,7 @@ router.post(
         }
         const authed = req as DoctorAuthedRequest;
         const code =
-          authed.doctorAccessCode ?? normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+          authed.doctorAccessCode ?? normalizeDoctorAccessCode(patientCodeFrom(req));
 
         const { messages, tzOffset } = req.body as {
           messages?: { role?: string; content?: string }[];
@@ -1687,7 +1719,7 @@ router.get(
     try {
       const code =
         (req as DoctorAuthedRequest).doctorAccessCode ??
-        normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+        normalizeDoctorAccessCode(patientCodeFrom(req));
 
       if (isConvexDoctorConfigured()) {
         const client = createConvexDoctorHttpClient();
@@ -1721,7 +1753,7 @@ router.post(
     try {
       const code =
         (req as DoctorAuthedRequest).doctorAccessCode ??
-        normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+        normalizeDoctorAccessCode(patientCodeFrom(req));
       const { text } = req.body as { text?: string; sender?: "doctor" | "guardian" };
       if (!text?.trim()) {
         res.status(400).json({ error: "text is required" });
@@ -1780,7 +1812,7 @@ router.post(
       const authed = req as DoctorAuthedRequest;
       const code =
         authed.doctorAccessCode ??
-        normalizeDoctorAccessCode(routeParam(req.params.accessCode));
+        normalizeDoctorAccessCode(patientCodeFrom(req));
       const { carbRatio, correctionFactor, targetGlucose, note } = req.body as {
         carbRatio?: number;
         correctionFactor?: number;
