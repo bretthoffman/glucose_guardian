@@ -9,7 +9,9 @@ import {
   normalizeDoctorAccessCode,
 } from "./convex-doctor-accounts.js";
 
-export type DoctorAuthedRequest = Request & {
+// Request<any, …> so the cast overlaps with handlers' param-typed Requests
+// (express 5.3's bundled types made Request<P> invariant in P).
+export type DoctorAuthedRequest = Request<any, any, any, any> & {
   doctorId: string;
   doctorAccessCode?: string;
 };
