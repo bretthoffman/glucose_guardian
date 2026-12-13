@@ -14,6 +14,7 @@
  * Credentials (incl. passwords) are read only by `internal*` functions and never returned to clients.
  */
 import { internal } from "./_generated/api";
+import { decryptCredential } from "./credentialCrypto";
 import type { Id } from "./_generated/dataModel";
 import type { ActionCtx } from "./_generated/server";
 import { action, internalAction, internalMutation, internalQuery } from "./_generated/server";
@@ -88,7 +89,7 @@ export const getCredsAndSession = internalQuery({
         .withIndex("by_userId", (q) => q.eq("userId", args.userId))
         .unique();
       const creds: DexcomCreds | null = c
-        ? { username: c.dexcomUsername, password: c.dexcomPassword, outsideUS: c.outsideUS }
+        ? { username: c.dexcomUsername, password: await decryptCredential(c.dexcomPassword), outsideUS: c.outsideUS }
         : null;
       const session: DexcomSession | null =
         conn?.type === "dexcom" && conn.sessionId
@@ -102,7 +103,7 @@ export const getCredsAndSession = internalQuery({
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
       .unique();
     const creds: LibreCreds | null = c
-      ? { email: c.libreEmail, password: c.librePassword, apiBase: c.libreApiBase }
+      ? { email: c.libreEmail, password: await decryptCredential(c.librePassword), apiBase: c.libreApiBase }
       : null;
     // A Libre session is only reusable with its Account-Id (required on every data call since
     // LibreLinkUp 4.16). The app saves the token at connect time without it, so such a session is

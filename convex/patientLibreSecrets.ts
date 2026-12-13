@@ -4,6 +4,7 @@ import { mutation } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import { legacyAuthArgs, userCompat } from "./identity";
 import { resetSyncStateForNewCredentials } from "./cgm/credentialReset";
+import { decryptCredential, encryptCredential } from "./credentialCrypto";
 import { constantTimeEqual } from "./secretCompare";
 
 function requirePatientBackendSecret(provided: string) {
@@ -35,7 +36,7 @@ export const upsertCredentials = mutation({
     const doc = {
       userId: user!._id,
       libreEmail: args.libreEmail.trim(),
-      librePassword: args.librePassword,
+      librePassword: await encryptCredential(args.librePassword),
       libreApiBase: args.libreApiBase?.trim() || undefined,
       updatedAt: now,
     };
@@ -70,7 +71,8 @@ export const getCredentialsForServer = mutation({
     if (!row) return null;
     return {
       libreEmail: row.libreEmail,
-      librePassword: row.librePassword,
+      // Decrypted here: this mutation is secret-gated and server-only; the table stays ciphertext.
+      librePassword: await decryptCredential(row.librePassword),
       libreApiBase: row.libreApiBase,
     };
   },
@@ -120,7 +122,7 @@ export const saveMyCredentials = mutation({
     const doc = {
       userId: user._id,
       libreEmail: args.libreEmail.trim(),
-      librePassword: args.librePassword,
+      librePassword: await encryptCredential(args.librePassword),
       libreApiBase: args.libreApiBase?.trim() || undefined,
       updatedAt: now,
     };

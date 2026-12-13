@@ -4,6 +4,7 @@ import { mutation } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import { legacyAuthArgs, userCompat } from "./identity";
 import { resetSyncStateForNewCredentials } from "./cgm/credentialReset";
+import { decryptCredential, encryptCredential } from "./credentialCrypto";
 import { constantTimeEqual } from "./secretCompare";
 
 function requirePatientBackendSecret(provided: string) {
@@ -35,7 +36,7 @@ export const upsertCredentials = mutation({
     const doc = {
       userId: user!._id,
       dexcomUsername: args.dexcomUsername.trim(),
-      dexcomPassword: args.dexcomPassword,
+      dexcomPassword: await encryptCredential(args.dexcomPassword),
       outsideUS: args.outsideUS,
       updatedAt: now,
       usernameKey: args.dexcomUsername.trim().toLowerCase(),
@@ -72,7 +73,8 @@ export const getCredentialsForServer = mutation({
     if (!row) return null;
     return {
       dexcomUsername: row.dexcomUsername,
-      dexcomPassword: row.dexcomPassword,
+      // Decrypted here: this mutation is secret-gated and server-only; the table stays ciphertext.
+      dexcomPassword: await decryptCredential(row.dexcomPassword),
       outsideUS: row.outsideUS,
     };
   },
@@ -125,7 +127,7 @@ export const saveMyCredentials = mutation({
     const doc = {
       userId: user._id,
       dexcomUsername: args.dexcomUsername.trim(),
-      dexcomPassword: args.dexcomPassword,
+      dexcomPassword: await encryptCredential(args.dexcomPassword),
       outsideUS: args.outsideUS,
       updatedAt: now,
       usernameKey: args.dexcomUsername.trim().toLowerCase(),

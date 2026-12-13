@@ -24,6 +24,8 @@ import type * as cgm_diagnostics from "../cgm/diagnostics.js";
 import type * as cgm_providers from "../cgm/providers.js";
 import type * as cgmDiagnostics from "../cgmDiagnostics.js";
 import type * as cgmIngest from "../cgmIngest.js";
+import type * as credentialBackfill from "../credentialBackfill.js";
+import type * as credentialCrypto from "../credentialCrypto.js";
 import type * as crons from "../crons.js";
 import type * as doctor from "../doctor.js";
 import type * as doctorAccounts from "../doctorAccounts.js";
@@ -34,6 +36,7 @@ import type * as doctorAuth_licenses from "../doctorAuth/licenses.js";
 import type * as doctorAuth_passwordNode from "../doctorAuth/passwordNode.js";
 import type * as doctorAuth_secret from "../doctorAuth/secret.js";
 import type * as doctorAuthActions from "../doctorAuthActions.js";
+import type * as doseSettings from "../doseSettings.js";
 import type * as email from "../email.js";
 import type * as guardianPin_config from "../guardianPin/config.js";
 import type * as guardianPin_hashNode from "../guardianPin/hashNode.js";
@@ -62,7 +65,9 @@ import type * as schoolRecap from "../schoolRecap.js";
 import type * as secretCompare from "../secretCompare.js";
 import type * as sensor from "../sensor.js";
 import type * as sensorLogic from "../sensorLogic.js";
+import type * as shareCodes from "../shareCodes.js";
 import type * as shortcuts from "../shortcuts.js";
+import type * as testing from "../testing.js";
 import type * as throttle from "../throttle.js";
 
 import type {
@@ -88,6 +93,8 @@ declare const fullApi: ApiFromModules<{
   "cgm/providers": typeof cgm_providers;
   cgmDiagnostics: typeof cgmDiagnostics;
   cgmIngest: typeof cgmIngest;
+  credentialBackfill: typeof credentialBackfill;
+  credentialCrypto: typeof credentialCrypto;
   crons: typeof crons;
   doctor: typeof doctor;
   doctorAccounts: typeof doctorAccounts;
@@ -98,6 +105,7 @@ declare const fullApi: ApiFromModules<{
   "doctorAuth/passwordNode": typeof doctorAuth_passwordNode;
   "doctorAuth/secret": typeof doctorAuth_secret;
   doctorAuthActions: typeof doctorAuthActions;
+  doseSettings: typeof doseSettings;
   email: typeof email;
   "guardianPin/config": typeof guardianPin_config;
   "guardianPin/hashNode": typeof guardianPin_hashNode;
@@ -126,7 +134,9 @@ declare const fullApi: ApiFromModules<{
   secretCompare: typeof secretCompare;
   sensor: typeof sensor;
   sensorLogic: typeof sensorLogic;
+  shareCodes: typeof shareCodes;
   shortcuts: typeof shortcuts;
+  testing: typeof testing;
   throttle: typeof throttle;
 }>;
 
