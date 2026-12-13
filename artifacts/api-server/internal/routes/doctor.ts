@@ -1,4 +1,5 @@
 import { Router, type IRouter, type Request, type Response } from "express";
+import { callerKeyFor } from "../caller-key";
 import type { Id } from "../../../../convex/_generated/dataModel.js";
 import { api } from "../../../../convex/_generated/api.js";
 import {
@@ -988,6 +989,7 @@ router.post("/sync", limitCodeAttempts, (req, res) => {
         const existingDoc = (await client.query(api.doctor.getState, {
           serverSecret: secret,
           accessCode: code,
+          callerKey: callerKeyFor(req),
         })) as ConvexDoctorDoc | null;
         const existing = existingDoc?.messages ?? [];
         const incomingIds = new Set((body.messages ?? []).map((m) => m.id));
@@ -999,6 +1001,7 @@ router.post("/sync", limitCodeAttempts, (req, res) => {
         await client.mutation(api.doctor.upsertFromSync, {
           serverSecret: secret,
           accessCode: code,
+          callerKey: callerKeyFor(req),
           profile: sanitizeProfilePhoto(body.profile),
           glucoseReadings: body.glucoseReadings ?? [],
           insulinLog: withoutAuthorCodes(body.insulinLog ?? []),
@@ -1062,6 +1065,7 @@ router.get(
         const doc = (await client.query(api.doctor.getState, {
           serverSecret: secret,
           accessCode: code,
+          callerKey: callerKeyFor(req),
         })) as ConvexDoctorDoc | null;
         const phoneSnapshot = toPatientSnapshot(doc);
         // No phone sync yet → show the chart from server records instead of "not found".
@@ -1691,6 +1695,7 @@ router.get(
         const doc = (await client.query(api.doctor.getState, {
           serverSecret: secret,
           accessCode: code,
+          callerKey: callerKeyFor(req),
         })) as ConvexDoctorDoc | null;
         const messages = doc?.messages ?? [];
         res.json({ messages });
@@ -1736,6 +1741,7 @@ router.post(
         await client.mutation(api.doctor.appendMessage, {
           serverSecret: secret,
           accessCode: code,
+          callerKey: callerKeyFor(req),
           message,
         });
         res.json(message);
@@ -1895,6 +1901,7 @@ router.post("/order-decision", limitCodeAttempts, (req, res) => {
         const result = await client.mutation(api.doctor.decideOrder, {
           serverSecret: getConvexDoctorIngestSecret(),
           accessCode: code,
+          callerKey: callerKeyFor(req),
           proposalId,
           status,
         });

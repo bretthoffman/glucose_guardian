@@ -6,6 +6,7 @@
  * or turned-off pass stops working on the very next request. Nothing here can write.
  */
 import { Router, type IRouter, type Request, type Response } from "express";
+import { callerKeyFor } from "../caller-key";
 import { api } from "../../../../convex/_generated/api.js";
 import {
   createConvexDoctorAccountsClient,
@@ -77,6 +78,7 @@ router.post("/open", limitCodeAttempts, (req, res) => {
       const r = (await createConvexDoctorAccountsClient().mutation(api.portalTrial.redeem, {
         serverSecret: getConvexDoctorApiSecret(),
         code,
+        callerKey: callerKeyFor(req),
       })) as { ok: true; expiresAt: number; patientName: string } | { ok: false; reason: "invalid" | "expired" };
       if (!r.ok) {
         res.status(r.reason === "expired" ? 410 : 404).json({
