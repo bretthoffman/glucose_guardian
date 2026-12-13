@@ -4,10 +4,11 @@ import { mutation } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import { legacyAuthArgs, userCompat } from "./identity";
 import { resetSyncStateForNewCredentials } from "./cgm/credentialReset";
+import { constantTimeEqual } from "./secretCompare";
 
 function requirePatientBackendSecret(provided: string) {
   const expected = process.env.CONVEX_PATIENT_BACKEND_SECRET;
-  if (!expected || provided !== expected) {
+  if (!expected || !constantTimeEqual(provided, expected)) {
     throw new ConvexError("Unauthorized patient backend");
   }
 }

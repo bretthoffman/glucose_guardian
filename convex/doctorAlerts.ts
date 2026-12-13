@@ -9,6 +9,7 @@ import {
   mutation,
   query,
 } from "./_generated/server";
+import { constantTimeEqual } from "./secretCompare";
 
 /**
  * Doctor alert engine: a 5-minute cron scans every linked patient for urgent lows/highs and
@@ -21,7 +22,7 @@ import {
 
 function requireDoctorApiSecret(provided: string) {
   const expected = process.env.CONVEX_DOCTOR_API_SECRET;
-  if (!expected || provided !== expected) {
+  if (!expected || !constantTimeEqual(provided, expected)) {
     throw new Error("Unauthorized doctor API");
   }
 }

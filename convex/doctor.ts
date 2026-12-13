@@ -3,6 +3,8 @@ import { mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { doseSettingsByTime } from "./schema";
+import { constantTimeEqual } from "./secretCompare";
+import { isLocked, noteFailure } from "./throttle";
 
 const doctorMessage = v.object({
   id: v.string(),
@@ -105,7 +107,7 @@ function nextSettingsHistory(
 
 function requireIngestSecret(provided: string) {
   const expected = process.env.CONVEX_DOCTOR_INGEST_SECRET;
-  if (!expected || provided !== expected) {
+  if (!expected || !constantTimeEqual(provided, expected)) {
     throw new Error("Unauthorized doctor ingest");
   }
 }
@@ -140,9 +142,11 @@ function generateDemoReadings(): { value: number; trend: string; timestamp: stri
 const DEMO_CODE = "DEMO";
 
 export const getState = query({
-  args: { serverSecret: v.string(), accessCode: v.string() },
+  args: { serverSecret: v.string(), accessCode: v.string(), callerKey: v.optional(v.string()) },
   handler: async (ctx, args) => {
     requireIngestSecret(args.serverSecret);
+    // A locked caller reads the same `null` an unknown code produces — no oracle either way.
+    if (await isLocked(ctx, "bridgeCode", args.callerKey)) return null;
     return await ctx.db
       .query("doctorPortalState")
       .withIndex("by_accessCode", (q) => q.eq("accessCode", args.accessCode))
@@ -154,6 +158,7 @@ export const upsertFromSync = mutation({
   args: {
     serverSecret: v.string(),
     accessCode: v.string(),
+    callerKey: v.optional(v.string()),
     profile: profile,
     glucoseReadings: v.array(glucoseReading),
     insulinLog: v.array(v.any()),
@@ -164,7 +169,8 @@ export const upsertFromSync = mutation({
   },
   handler: async (ctx, args) => {
     requireIngestSecret(args.serverSecret);
-    const { serverSecret: _s, accessCode, ...rest } = args;
+    const { serverSecret: _s, callerKey, accessCode, ...rest } = args;
+    if (await isLocked(ctx, "bridgeCode", callerKey)) return { ok: false as const };
     const existing = await ctx.db
       .query("doctorPortalState")
       .withIndex("by_accessCode", (q) => q.eq("accessCode", accessCode))
@@ -175,6 +181,12 @@ export const upsertFromSync = mutation({
       .query("patientProfiles")
       .withIndex("by_doctorCode", (q) => q.eq("doctorCode", accessCode))
       .first();
+    // A code no profile owns and no state exists for is a guess, not a family —
+    // refuse instead of minting a row for it, and count it against the caller.
+    if (!existing && !codeOwner) {
+      await noteFailure(ctx, "bridgeCode", callerKey);
+      return { ok: false as const };
+    }
     const doc = {
       accessCode,
       messages: rest.messages,
@@ -202,6 +214,7 @@ export const upsertFromSync = mutation({
     } else {
       await ctx.db.insert("doctorPortalState", doc);
     }
+    return { ok: true as const };
   },
 });
 
@@ -209,14 +222,26 @@ export const appendMessage = mutation({
   args: {
     serverSecret: v.string(),
     accessCode: v.string(),
+    callerKey: v.optional(v.string()),
     message: doctorMessage,
   },
   handler: async (ctx, args) => {
     requireIngestSecret(args.serverSecret);
+    if (await isLocked(ctx, "bridgeCode", args.callerKey)) return { ok: false as const };
     const existing = await ctx.db
       .query("doctorPortalState")
       .withIndex("by_accessCode", (q) => q.eq("accessCode", args.accessCode))
       .unique();
+    if (!existing) {
+      const codeOwner = await ctx.db
+        .query("patientProfiles")
+        .withIndex("by_doctorCode", (q) => q.eq("doctorCode", args.accessCode))
+        .first();
+      if (!codeOwner) {
+        await noteFailure(ctx, "bridgeCode", args.callerKey);
+        return { ok: false as const };
+      }
+    }
     if (args.message.sender === "doctor") {
       // Guardian hears about care-team messages even with the app closed ("doctor" push category).
       const preview = args.message.text.trim();
@@ -249,6 +274,7 @@ export const appendMessage = mutation({
         messages: [args.message],
       });
     }
+    return { ok: true as const };
   },
 });
 
@@ -320,18 +346,28 @@ export const decideOrder = mutation({
   args: {
     serverSecret: v.string(),
     accessCode: v.string(),
+    callerKey: v.optional(v.string()),
     proposalId: v.string(),
     status: v.union(v.literal("approved"), v.literal("declined")),
   },
   handler: async (ctx, args) => {
     requireIngestSecret(args.serverSecret);
+    if (await isLocked(ctx, "bridgeCode", args.callerKey)) {
+      return { applied: false as const, alreadyDecided: false };
+    }
     const existing = await ctx.db
       .query("doctorPortalState")
       .withIndex("by_accessCode", (q) => q.eq("accessCode", args.accessCode))
       .unique();
 
-    if (!existing || existing.therapyProposal?.id !== args.proposalId) {
-      const alreadyDecided = existing?.therapyDecision?.proposalId === args.proposalId;
+    if (!existing) {
+      // Unknown code: count the guess. (A known code with a stale proposal id below is a
+      // legitimate caller racing a decision, so only this branch counts against the caller.)
+      await noteFailure(ctx, "bridgeCode", args.callerKey);
+      return { applied: false as const, alreadyDecided: false };
+    }
+    if (existing.therapyProposal?.id !== args.proposalId) {
+      const alreadyDecided = existing.therapyDecision?.proposalId === args.proposalId;
       return { applied: false as const, alreadyDecided };
     }
 

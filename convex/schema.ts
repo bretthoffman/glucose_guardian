@@ -130,9 +130,23 @@ const users = defineTable({
   clerkId: v.optional(v.string()),
   createdAt: v.number(),
   updatedAt: v.number(),
+  /** Last successful legacy {userId, passwordHash} mutation auth — telemetry for the legacy-path sunset. */
+  lastLegacyAuthAt: v.optional(v.number()),
 })
   .index("by_email", ["email"])
   .index("by_clerkId", ["clerkId"]);
+
+/**
+ * Shared failed-attempt throttle for code-keyed public surfaces (doctor bridge, portal passes).
+ * Keys look like `bridgeCode:<caller>` (policies in throttle.ts). Same shape as doctorAuthThrottle,
+ * which stays separate because doctorAuth owns its own policies and cleanup.
+ */
+const rateLimits = defineTable({
+  key: v.string(),
+  failures: v.number(),
+  windowStart: v.number(),
+  lockedUntil: v.optional(v.number()),
+}).index("by_key", ["key"]);
 
 const patientAccessLogEntry = v.object({
   id: v.string(),
@@ -1209,6 +1223,7 @@ export default defineSchema({
   doctorLicenseKeys,
   doctorEmailCodes,
   doctorAuthThrottle,
+  rateLimits,
   doctorSessions,
   doctorAlerts,
   doctorAccessLogs,

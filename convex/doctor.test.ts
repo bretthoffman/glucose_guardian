@@ -199,6 +199,13 @@ describe("doctor.decideOrder", () => {
 describe("doctor.upsertFromSync profile", () => {
   it("accepts the per-meal dose overrides the app sends with each sync", async () => {
     const t = convexTest(schema, modules);
+    // First sync for a code requires a profile that owns it (unknown codes are refused).
+    await t.run(async (ctx) => {
+      const uid = await ctx.db.insert("users", { email: "p@x.com", passwordHash: "ph", createdAt: 0, updatedAt: 0 });
+      await ctx.db.insert("patientProfiles", {
+        userId: uid, childName: "Emma", diabetesType: "type1", dateOfBirth: "2014-06-15", doctorCode: CODE, updatedAt: 0,
+      } as never);
+    });
     const doseSettingsByTime = { breakfast: { carbRatio: 8 }, dinner: { correctionFactor: 40 } };
     await t.mutation(api.doctor.upsertFromSync, {
       ...baseSnapshotArgs,
@@ -206,6 +213,24 @@ describe("doctor.upsertFromSync profile", () => {
     });
     const state = await t.query(api.doctor.getState, { serverSecret: SECRET, accessCode: CODE });
     expect(state?.profile?.doseSettingsByTime).toEqual(doseSettingsByTime);
+  });
+
+  it("refuses a code no profile owns, counts it against the caller, and never mints a row", async () => {
+    const t = convexTest(schema, modules);
+    const result = await t.mutation(api.doctor.upsertFromSync, {
+      ...baseSnapshotArgs,
+      accessCode: "GUESS1",
+      callerKey: "scanner",
+    });
+    expect(result).toEqual({ ok: false });
+    await t.run(async (ctx) => {
+      const states = await ctx.db.query("doctorPortalState").collect();
+      expect(states).toHaveLength(0);
+      const limits = await ctx.db.query("rateLimits").collect();
+      expect(limits).toHaveLength(1);
+      expect(limits[0].key).toBe("bridgeCode:scanner");
+      expect(limits[0].failures).toBe(1);
+    });
   });
 });
 

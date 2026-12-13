@@ -15,6 +15,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation } from "./_generated/server";
+import { constantTimeEqual } from "./secretCompare";
 
 /** The Clerk `subject` for this request, or null when the request is unauthenticated. */
 export async function clerkSubject(ctx: QueryCtx | MutationCtx): Promise<string | null> {
@@ -76,7 +77,20 @@ export async function userCompat(
 
   if (args.userId && args.passwordHash) {
     const user = await ctx.db.get(args.userId);
-    if (user && user.passwordHash === args.passwordHash) return user;
+    if (
+      user &&
+      typeof user.passwordHash === "string" &&
+      user.passwordHash.length > 0 &&
+      constantTimeEqual(user.passwordHash, args.passwordHash)
+    ) {
+      // Sunset telemetry: how recently anything still authenticates this way (≤1 write/day/user;
+      // only in mutations — query ctx can't write).
+      const DAY = 24 * 60 * 60 * 1000;
+      if ("patch" in ctx.db && (user.lastLegacyAuthAt ?? 0) < Date.now() - DAY) {
+        await ctx.db.patch(user._id, { lastLegacyAuthAt: Date.now() });
+      }
+      return user;
+    }
   }
   return null;
 }

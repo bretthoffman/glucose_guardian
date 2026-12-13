@@ -13,6 +13,7 @@ import { v } from "convex/values";
 import { legacyAuthArgs, requireUserCompat, userCompat } from "./identity";
 import { circleBucketFor } from "./careLogs";
 import { careLogsForUser, glucoseHistoryForUser, patientProfileRecord, requireDoctorApiSecret } from "./doctorAccounts";
+import { isLocked, noteFailure } from "./throttle";
 
 export const PASS_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** An unused pass is replaced after this long, so an old PDF's code doesn't open data forever. */
@@ -139,13 +140,22 @@ export const turnOffPass = mutation({
  * access history. Returns why it can't be used, if it can't.
  */
 export const redeem = mutation({
-  args: { serverSecret: v.string(), code: v.string() },
+  args: { serverSecret: v.string(), code: v.string(), callerKey: v.optional(v.string()) },
   handler: async (ctx, args) => {
     requireDoctorApiSecret(args.serverSecret);
+    if (await isLocked(ctx, "trialRedeem", args.callerKey)) {
+      return { ok: false as const, reason: "invalid" as const };
+    }
     const code = normalizePassCode(args.code);
-    if (code.length !== CODE_LEN) return { ok: false as const, reason: "invalid" as const };
+    if (code.length !== CODE_LEN) {
+      await noteFailure(ctx, "trialRedeem", args.callerKey);
+      return { ok: false as const, reason: "invalid" as const };
+    }
     const row = await ctx.db.query("portalTrialPasses").withIndex("by_code", (q) => q.eq("code", code)).first();
-    if (!row || row.revokedAt != null) return { ok: false as const, reason: "invalid" as const };
+    if (!row || row.revokedAt != null) {
+      await noteFailure(ctx, "trialRedeem", args.callerKey);
+      return { ok: false as const, reason: "invalid" as const };
+    }
     const now = Date.now();
     let firstUsedAt = row.firstUsedAt;
     if (firstUsedAt == null) {

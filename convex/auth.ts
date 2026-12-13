@@ -1,5 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
+import { constantTimeEqual } from "./secretCompare";
 
 export const register = mutation({
   args: {
@@ -39,7 +40,12 @@ export const login = query({
       .query("users")
       .withIndex("by_email", (q) => q.eq("email", email))
       .first();
-    if (!user || user.passwordHash !== args.passwordHash) {
+    if (
+      !user ||
+      typeof user.passwordHash !== "string" ||
+      user.passwordHash.length === 0 ||
+      !constantTimeEqual(user.passwordHash, args.passwordHash)
+    ) {
       return null;
     }
     return { userId: user._id, email: user.email };
