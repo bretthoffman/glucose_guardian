@@ -13,6 +13,7 @@ const throttlePolicy = v.union(
   v.literal("linkIp"),
   v.literal("inviteIp"),
   v.literal("emailCodeSend"),
+  v.literal("pinVerify"),
 );
 
 export type ThrottleEntry = { key: string; policy: ThrottlePolicy };
@@ -96,6 +97,28 @@ export function doctorProfile(account: Doc<"doctorAccounts">) {
 }
 
 export type DoctorProfile = ReturnType<typeof doctorProfile>;
+
+/** PIN material for the verify action — never served to clients. */
+export const getPinRecord = internalQuery({
+  args: { doctorId: v.id("doctorAccounts") },
+  handler: async (ctx, args) => {
+    const account = await ctx.db.get(args.doctorId);
+    if (!account) return null;
+    return { pinDigest: account.pinDigest, legacyPinHash: account.pinHash };
+  },
+});
+
+/** Store a scrypt PIN digest and drop the browser-computed legacy hash. */
+export const setPinDigest = internalMutation({
+  args: { doctorId: v.id("doctorAccounts"), pinDigest: v.string() },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.doctorId, {
+      pinDigest: args.pinDigest,
+      pinHash: undefined,
+      pinUpdatedAt: Date.now(),
+    });
+  },
+});
 
 export const getLoginRecord = internalQuery({
   args: { email: v.string() },

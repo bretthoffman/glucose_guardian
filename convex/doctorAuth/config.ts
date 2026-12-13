@@ -35,6 +35,8 @@ export const THROTTLE_POLICIES = {
   inviteIp: { max: 10, windowMs: 60 * 60 * 1000, lockMs: 60 * 60 * 1000 },
   /** Verification emails sent to one address (every send counts, not only failures). */
   emailCodeSend: { max: 5, windowMs: 60 * 60 * 1000, lockMs: 60 * 60 * 1000 },
+  /** Wrong portal-PIN attempts per doctor (the PIN re-gates an already-authed session). */
+  pinVerify: { max: 5, windowMs: 15 * 60 * 1000, lockMs: 15 * 60 * 1000 },
 } as const;
 
 export type ThrottlePolicy = keyof typeof THROTTLE_POLICIES;

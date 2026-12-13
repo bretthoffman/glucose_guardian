@@ -284,6 +284,9 @@ const doctorAccounts = defineTable({
    * Bearer session; the PIN only re-gates an already-authenticated session after idle.
    */
   pinHash: v.optional(v.string()),
+  /** scrypt digest of the PIN (same format as passwordDigest); replaces the browser-computed
+   *  32-bit `pinHash` — set on new PINs and upgraded in place on first successful verify. */
+  pinDigest: v.optional(v.string()),
   pinUpdatedAt: v.optional(v.number()),
   /** The organization whose license key the account was created with (none for invite sign-ups). */
   organizationId: v.optional(v.id("doctorOrganizations")),

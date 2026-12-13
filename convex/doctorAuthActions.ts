@@ -435,3 +435,94 @@ export const migrateLegacyPasswords = internalAction({
     return { migrated: legacy.length };
   },
 });
+
+// ─── portal PIN (server-verified; Phase 6 / F8) ──────────────────────────────────────────────
+
+/** The exact 32-bit hash old portal bundles compute in the browser — replicated so a stored
+ *  legacy `pinHash` can be verified (and upgraded) from the RAW pin a new bundle sends. */
+function legacyPortalPinHash(pin: string): string {
+  let h = 0;
+  for (let i = 0; i < pin.length; i++) h = (h * 31 + pin.charCodeAt(i)) | 0;
+  return `h${h}`;
+}
+
+const PIN_SHAPE = /^\d{4,8}$/;
+
+/** Set (or replace) the account PIN as an scrypt digest. */
+export const setPinSecure = action({
+  args: { serverSecret: v.string(), doctorId: v.id("doctorAccounts"), pin: v.string() },
+  handler: async (ctx, args): Promise<{ ok: boolean }> => {
+    requireDoctorApiSecret(args.serverSecret);
+    if (!PIN_SHAPE.test(args.pin)) return { ok: false };
+    await ctx.runMutation(internal.doctorAuth.internal.setPinDigest, {
+      doctorId: args.doctorId,
+      pinDigest: hashDoctorPassword(args.pin),
+    });
+    return { ok: true };
+  },
+});
+
+type PinVerifyResult = { valid: boolean; hasPin: boolean; retryAfterMs?: number };
+
+/**
+ * Verify the PIN server-side, throttled per doctor (5 wrong → 15 min lock). Accepts the raw
+ * `pin` (current bundles) or the browser-computed `legacyPinHash` (older bundles mid-rollout,
+ * comparable only against a stored legacy hash). A raw pin that matches a stored legacy hash
+ * upgrades the account to an scrypt digest on the spot.
+ */
+export const verifyPinSecure = action({
+  args: {
+    serverSecret: v.string(),
+    doctorId: v.id("doctorAccounts"),
+    pin: v.optional(v.string()),
+    legacyPinHash: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<PinVerifyResult> => {
+    requireDoctorApiSecret(args.serverSecret);
+    const now = Date.now();
+    const key = `pin:doctor:${args.doctorId}`;
+    const { retryAfterMs } = await ctx.runQuery(internal.doctorAuth.internal.lockStatus, {
+      keys: [key],
+      now,
+    });
+    if (retryAfterMs > 0) return { valid: false, hasPin: true, retryAfterMs };
+
+    const record = await ctx.runQuery(internal.doctorAuth.internal.getPinRecord, {
+      doctorId: args.doctorId,
+    });
+    if (!record || (!record.pinDigest && !record.legacyPinHash)) {
+      return { valid: false, hasPin: false };
+    }
+
+    let valid = false;
+    let upgradeFrom: string | null = null;
+    if (record.pinDigest) {
+      // Digest accounts need the raw pin; a legacy-only bundle can't check one (valid:false
+      // falls back to its device-local cache, exactly as its own rollout comment designed).
+      if (args.pin) valid = verifyDoctorPassword(args.pin, record.pinDigest);
+    } else if (record.legacyPinHash) {
+      if (args.pin && legacyPortalPinHash(args.pin) === record.legacyPinHash) {
+        valid = true;
+        upgradeFrom = args.pin;
+      } else if (args.legacyPinHash && args.legacyPinHash === record.legacyPinHash) {
+        valid = true;
+      }
+    }
+
+    if (valid) {
+      await ctx.runMutation(internal.doctorAuth.internal.clearThrottles, { keys: [key] });
+      if (upgradeFrom) {
+        await ctx.runMutation(internal.doctorAuth.internal.setPinDigest, {
+          doctorId: args.doctorId,
+          pinDigest: hashDoctorPassword(upgradeFrom),
+        });
+      }
+    } else {
+      await ctx.runMutation(internal.doctorAuth.internal.recordFailures, {
+        entries: [{ key, policy: "pinVerify" as const }],
+        now,
+      });
+    }
+    return { valid, hasPin: true };
+  },
+});
