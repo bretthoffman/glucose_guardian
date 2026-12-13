@@ -19,7 +19,6 @@ import type { DoseSettingsByTime } from "@/utils/doseSettings";
 import { mergeCloudLogs } from "@/utils/careLogsMerge";
 import { mergePens, type PenEndReason } from "@/utils/pens";
 import type { InsulinForm } from "@/constants/insulin";
-import { generateAccessCode } from "@/utils/accessCodeGen";
 import { splitSharedProfilePatch } from "@/utils/sharedProfilePatch";
 import { patchTouchesBackend, rollbackSyncedKeys } from "@/utils/alertPrefsSync";
 import { resolveLogConfirmName } from "@/utils/careLogConfirm";
@@ -3295,20 +3294,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const generateCaregiverCode = useCallback(async (): Promise<string> => {
     const prev = profileRef.current;
-    if (!prev) return "";
-    // Crypto-random, not Math.random — this code is a bearer credential. See utils/accessCodeGen.ts.
-    const code = generateAccessCode();
-    const now = new Date().toISOString();
-    const entry: AccessLogEntry = { id: `log_${Date.now()}`, timestamp: now, action: "Caregiver code generated", actor: "owner" };
-    const updated = {
-      ...prev,
-      caregiverCode: code,
-      caregiverCodeIssuedAt: now,
-      accessLog: [...(prev.accessLog ?? []), entry].slice(-50),
-    };
-    await commitProfile(updated);
-    return code;
-  }, [commitProfile]);
+    const acc = accountRef.current;
+    if (!prev || !acc?.convexUserId) return "";
+    /**
+     * Server-minted (convex/shareCodes.ts): CSPRNG plus a uniqueness check against the live
+     * index, which client generation could never do. Rotating a code is a rare, deliberate
+     * security action, so requiring to be online for it is correct — offline returns "" and
+     * the caller says so, rather than minting a code only this device would know about.
+     */
+    try {
+      const client = createConvexAuthClient();
+      const res = (await client.mutation(api.patientProfile.issueCaregiverCode, {
+        userId: acc.convexUserId as Id<"users">,
+        passwordHash: acc.passwordHash,
+      })) as { code: string; issuedAt: string };
+      if (!res?.code) return "";
+      const entry: AccessLogEntry = { id: `log_${Date.now()}`, timestamp: res.issuedAt, action: "Caregiver code generated", actor: "owner" };
+      const updated = {
+        ...prev,
+        caregiverCode: res.code,
+        caregiverCodeIssuedAt: res.issuedAt,
+        accessLog: [...(prev.accessLog ?? []), entry].slice(-50),
+      };
+      profileRef.current = updated;
+      setProfile(updated);
+      AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(updated)).catch(() => {});
+      return res.code;
+    } catch {
+      return "";
+    }
+  }, []);
 
   const enterCaregiverMode = useCallback(
     async (code: string): Promise<boolean> => {
@@ -3501,10 +3516,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!acc?.convexUserId) return "";
       try {
         const client = createConvexAuthClient();
+        // The server mints the code now (unique, CSPRNG); the legacy `code` arg is no longer sent.
         const res = (await client.mutation(api.careCircle.createDoctorCodeAsMember, {
           userId: acc.convexUserId as Id<"users">,
           passwordHash: acc.passwordHash,
-          code: generateAccessCode(),
         })) as { code: string; created: boolean };
         // Reflect it immediately so the card doesn't sit on "ask the owner" until the next poll.
         if (res?.code) {
@@ -3525,20 +3540,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
     const prev = profileRef.current;
-    if (!prev) return "";
-    // Crypto-random, not Math.random — this code is a bearer credential. See utils/accessCodeGen.ts.
-    const code = generateAccessCode();
-    const now = new Date().toISOString();
-    const entry: AccessLogEntry = { id: `log_${Date.now()}`, timestamp: now, action: "Doctor code generated", actor: "owner" };
-    const updated = {
-      ...prev,
-      doctorCode: code,
-      doctorCodeIssuedAt: now,
-      accessLog: [...(prev.accessLog ?? []), entry].slice(-50),
-    };
-    await commitProfile(updated);
-    return code;
-  }, [commitProfile]);
+    const acc = accountRef.current;
+    if (!prev || !acc?.convexUserId) return "";
+    // Server-minted, same contract as generateCaregiverCode above: online-only, "" on failure.
+    try {
+      const client = createConvexAuthClient();
+      const res = (await client.mutation(api.patientProfile.issueDoctorCode, {
+        userId: acc.convexUserId as Id<"users">,
+        passwordHash: acc.passwordHash,
+      })) as { code: string; issuedAt: string };
+      if (!res?.code) return "";
+      const entry: AccessLogEntry = { id: `log_${Date.now()}`, timestamp: res.issuedAt, action: "Doctor code generated", actor: "owner" };
+      const updated = {
+        ...prev,
+        doctorCode: res.code,
+        doctorCodeIssuedAt: res.issuedAt,
+        accessLog: [...(prev.accessLog ?? []), entry].slice(-50),
+      };
+      profileRef.current = updated;
+      setProfile(updated);
+      AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(updated)).catch(() => {});
+      return res.code;
+    } catch {
+      return "";
+    }
+  }, []);
 
   const enterDoctorMode = useCallback((code: string): boolean => {
     const prev = profileRef.current;

@@ -2053,7 +2053,7 @@ export default function DashboardScreen() {
                 onPress={async () => {
                   const code = await generateDoctorCode();
                   if (!code) {
-                    // The member path is a server round-trip, so unlike the owner path it can fail.
+                    // Both paths are server round-trips now (codes are server-minted), so offline fails cleanly.
                     Alert.alert("Couldn't create the code", "Check your connection and try again.", [{ text: "OK" }]);
                     return;
                   }
@@ -2093,7 +2093,7 @@ export default function DashboardScreen() {
                     style={({ pressed }) => [styles.guardianBtn, { backgroundColor: COLORS.danger + "12", opacity: pressed ? 0.7 : 1 }]}
                     onPress={() => { Alert.alert("Revoke Doctor Code?", "This will invalidate the current code. Your doctor will lose editing access until you share a new code.", [
                         { text: "Cancel", style: "cancel" },
-                        { text: "Revoke", style: "destructive", onPress: async () => { const code = await generateDoctorCode(); Alert.alert("New Doctor Code", `New code:\n\n${code}`, [{ text: "OK" }]); } },
+                        { text: "Revoke", style: "destructive", onPress: async () => { const code = await generateDoctorCode(); if (!code) { Alert.alert("Couldn't create a new code", "Check your connection and try again.", [{ text: "OK" }]); return; } Alert.alert("New Doctor Code", `New code:\n\n${code}`, [{ text: "OK" }]); } },
                       ]);
                     }}
                   >
