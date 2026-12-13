@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as apiQuota from "../apiQuota.js";
 import type * as assistantChat from "../assistantChat.js";
 import type * as auth from "../auth.js";
 import type * as careCircle from "../careCircle.js";
@@ -79,6 +80,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  apiQuota: typeof apiQuota;
   assistantChat: typeof assistantChat;
   auth: typeof auth;
   careCircle: typeof careCircle;
