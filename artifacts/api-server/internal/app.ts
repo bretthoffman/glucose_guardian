@@ -26,8 +26,8 @@ app.use((_req, res, next) => {
  * and requests with no Origin are still allowed here. This only constrains browser callers, which
  * means the doctor portal. Set `DOCTOR_PORTAL_ORIGINS` (comma-separated) to its exact origin(s).
  *
- * If the variable is unset we fall back to allowing all origins so a missing env var can't take the
- * portal down — but that leaves the hole open, so it is logged loudly at boot.
+ * If the variable is unset, ALL browser origins are rejected (fail closed). The portal going down
+ * on a misconfigured deploy is the alarm we want; silently reopening cross-origin access is not.
  */
 const allowedOrigins = (process.env.DOCTOR_PORTAL_ORIGINS ?? "")
   .split(",")
@@ -35,9 +35,9 @@ const allowedOrigins = (process.env.DOCTOR_PORTAL_ORIGINS ?? "")
   .filter(Boolean);
 
 if (allowedOrigins.length === 0) {
-  console.warn(
-    "[cors] DOCTOR_PORTAL_ORIGINS is not set — allowing ALL browser origins. " +
-      "Set it to the doctor portal origin(s) to close cross-origin access to /api/doctor/*.",
+  console.error(
+    "[cors] DOCTOR_PORTAL_ORIGINS is not set — REJECTING all browser origins. " +
+      "The doctor portal cannot reach the api until it is set to the portal origin(s).",
   );
 }
 
@@ -46,7 +46,6 @@ app.use(
     origin(origin, callback) {
       // No Origin header = a native app, a server-to-server call, or curl — not a browser page.
       if (!origin) return callback(null, true);
-      if (allowedOrigins.length === 0) return callback(null, true);
       if (allowedOrigins.includes(origin)) return callback(null, true);
       return callback(null, false); // reject without throwing (a throw would surface as a 500)
     },
