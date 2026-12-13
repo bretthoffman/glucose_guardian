@@ -52,8 +52,13 @@ app.use(
     credentials: true,
   }),
 );
-app.use(express.json({ limit: "25mb" }));
-app.use(express.urlencoded({ extended: true, limit: "25mb" }));
+// Only these three routes carry base64 photos; every other payload is small JSON
+// (largest is the doctor sync snapshot: ≤300 readings + ≤200 log entries ≈ 90kb).
+for (const photoRoute of ["/api/food/analyze-photo", "/api/medicine/label-photo", "/api/labs/read-photo"]) {
+  app.use(photoRoute, express.json({ limit: "25mb" }));
+}
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "256kb" }));
 
 app.get("/", (_req, res) => {
   res.json({ ok: true, service: "glucose-guardian-api" });
