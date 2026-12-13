@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { patientPath } from "@/lib/patient-route";
 import { useLocation } from "wouter";
 import {
   ArrowRight,
@@ -231,7 +232,7 @@ export function OverviewPanel({
     [mealDetail, data],
   );
   const mealForDetail = mealReview?.meals.find((m) => m.id === mealDetail?.id) ?? null;
-  const go = (tab: string) => setLocation(`/patient/${accessCode}/${tab}`);
+  const go = (tab: string) => setLocation(patientPath(accessCode, tab));
   const editLink = (
     <button onClick={() => go("orders")} className="text-xs text-primary hover:underline">
       Edit

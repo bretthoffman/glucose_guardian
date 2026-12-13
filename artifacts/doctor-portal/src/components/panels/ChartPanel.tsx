@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { patientPath } from "@/lib/patient-route";
 import { useLocation } from "wouter";
 import {
   ResponsiveContainer,
@@ -504,7 +505,7 @@ export function ChartPanel({
             <p className="text-sm text-muted-foreground">No insights for this range yet.</p>
           )}
           <button
-            onClick={() => setLocation(`/patient/${data.accessCode}/overview`)}
+            onClick={() => setLocation(patientPath(data.accessCode, "overview"))}
             className="w-full mt-5 flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-border text-sm text-foreground hover:bg-secondary transition-colors"
           >
             View Full Insights Report <ExternalLink className="w-3.5 h-3.5" />

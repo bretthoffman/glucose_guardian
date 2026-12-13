@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { patientPath } from "@/lib/patient-route";
 import { useLocation } from "wouter";
 import {
   ChevronLeft,
@@ -563,7 +564,7 @@ export function InsulinPanel({ data, accessCode }: { data: PatientSnapshot; acce
     return [end - win, end];
   }, [windowHours, review]);
 
-  const go = (tab: string) => setLocation(`/patient/${accessCode}/${tab}`);
+  const go = (tab: string) => setLocation(patientPath(accessCode, tab));
   const openComposer = () => {
     setComposerOpen(true);
     setTimeout(() => document.getElementById("clinical-note-input")?.focus(), 0);

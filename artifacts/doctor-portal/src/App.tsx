@@ -1,4 +1,5 @@
 import { Switch, Route, Redirect, Router as WouterRouter } from "wouter";
+import { codeForPid, patientPath } from "@/lib/patient-route";
 import { usePortalPass } from "@/auth/mock-session";
 import { PASS_ACCESS_CODE } from "@/pass/pass-mode";
 import { PassBanner } from "@/pass/PassBanner";
@@ -38,15 +39,24 @@ function Router() {
       <Route path="/">
         <Home />
       </Route>
+      {/* Code-free patient routes: the param is an opaque per-tab handle (src/lib/patient-route.ts). */}
+      <Route path="/p/:pid/:tab">
+        {(params) => {
+          const code = codeForPid(params.pid ?? "");
+          if (!code) return <Redirect to="/" />;
+          return (
+            <AuthGate>
+              <PatientDetail accessCode={code} tab={params.tab ?? "overview"} />
+            </AuthGate>
+          );
+        }}
+      </Route>
+      {/* Legacy deep links with the raw code: rewritten IN PLACE so the code never persists in history. */}
       <Route path="/patient/:accessCode/:tab">
-        {(params) => (
-          <AuthGate>
-            <PatientDetail accessCode={params.accessCode ?? ""} tab={params.tab ?? "overview"} />
-          </AuthGate>
-        )}
+        {(params) => <Redirect replace to={patientPath(params.accessCode ?? "", params.tab ?? "overview")} />}
       </Route>
       <Route path="/patient/:accessCode">
-        {(params) => <Redirect to={`/patient/${params.accessCode ?? ""}/overview`} />}
+        {(params) => <Redirect replace to={patientPath(params.accessCode ?? "")} />}
       </Route>
       {/* A shared demo link opens the home page; visitors choose "Try the demo" there. */}
       <Route path="/demo">

@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { setDoctorSessionRejectedHandler, type DoctorProfile } from "@doctor-portal/api-client-react";
+import { customFetch, setDoctorSessionRejectedHandler, type DoctorProfile } from "@doctor-portal/api-client-react";
 import { mockOrganizations, type MockOrganization } from "@/data/mock";
 import { toast } from "@/hooks/use-toast";
 import { clearDoctorSession, loadDoctorSession, storeDoctorSession } from "./doctor-auth";
@@ -209,6 +209,12 @@ export function DoctorSessionProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(() => {
     if (stateRef.current.demo) stopDemo();
     if (stateRef.current.pass) stopPass();
+    // Revoke the session server-side BEFORE dropping the token locally — otherwise the bearer
+    // stays valid on the server until its 12h TTL. Fire-and-forget: a failed revoke (offline)
+    // must not block signing out of this device.
+    if (!stateRef.current.demo && !stateRef.current.pass) {
+      void customFetch("/api/doctor/auth/logout", { method: "POST" }).catch(() => {});
+    }
     clearDoctorSession();
     setState(signedOut);
   }, []);
@@ -251,9 +257,10 @@ export function DoctorSessionProvider({ children }: { children: ReactNode }) {
         }),
       setPin: async (pin) => {
         const pinHash = hashPin(pin);
-        // Persist to the account so the PIN follows the doctor to any device. Best-effort: if the
-        // backend route isn't live yet we still cache locally so this device works today.
-        const persisted = await setAccountPin(pinHash);
+        // Persist to the account so the PIN follows the doctor to any device. The server now
+        // receives the RAW pin and stores an scrypt digest; the cheap hash below is only the
+        // device-local cache for offline unlocks. Best-effort as before.
+        const persisted = await setAccountPin(pin);
         // The session can end while that request is out (e.g. the server rejected it) — then there's
         // no one to set a PIN for.
         setState((prev) =>
@@ -266,9 +273,9 @@ export function DoctorSessionProvider({ children }: { children: ReactNode }) {
       unlock: async (pin) => {
         const pinHash = hashPin(pin);
         const cached = stateRef.current.pinHash;
-        // Prefer the account PIN; fall back to the device cache when the server can't answer
-        // (route missing, offline, or no server PIN yet).
-        const server = await verifyAccountPin(pinHash);
+        // Prefer the account PIN (server-verified + throttled); fall back to the device cache
+        // when the server can't answer (route missing, offline, or no server PIN yet).
+        const server = await verifyAccountPin(pin);
         const ok = server ?? (!!cached && cached === pinHash);
         // If the session ended while verifying (the server rejected it), leave the signed-out state
         // alone — in particular, don't write this doctor's PIN hash back for the next one.

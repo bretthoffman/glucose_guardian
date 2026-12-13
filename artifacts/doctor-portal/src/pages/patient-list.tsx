@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { patientPath } from "@/lib/patient-route";
 import { useLocation } from "wouter";
 import {
   LogOut,
@@ -311,7 +312,7 @@ export function PatientList() {
         <AttentionStrip
           patients={patients}
           doctorId={doctor?.id}
-          onOpen={(code) => setLocation(`/patient/${code}/overview`)}
+          onOpen={(code) => setLocation(patientPath(code, "overview"))}
         />
 
         {demo ? (
@@ -373,7 +374,7 @@ export function PatientList() {
                 key={entry.accessCode}
                 entry={entry}
                 doctorId={doctor?.id}
-                onOpen={() => setLocation(`/patient/${entry.accessCode}/overview`)}
+                onOpen={() => setLocation(patientPath(entry.accessCode, "overview"))}
                 onRemove={() => setRemoving(entry)}
               />
             ))

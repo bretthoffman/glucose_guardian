@@ -1,4 +1,5 @@
 import { MessageSquare, Smartphone } from "lucide-react";
+import { patientPath } from "@/lib/patient-route";
 import { useLocation } from "wouter";
 import { useCareCircle, type CareCircleMember } from "@/data/doctor-data";
 import { CaregiverName } from "@/components/CaregiverName";
@@ -58,7 +59,7 @@ export function CareCircleSidebar({ accessCode }: { accessCode: string }) {
 
   const message = (m: CareCircleMember) =>
     setLocation(
-      `/patient/${accessCode}/messages?to=${m.messaging === "nurse" ? encodeURIComponent(m.id.slice("code:".length)) : "parents"}`,
+      `${patientPath(accessCode, "messages")}?to=${m.messaging === "nurse" ? encodeURIComponent(m.id.slice("code:".length)) : "parents"}`,
     );
 
   return (

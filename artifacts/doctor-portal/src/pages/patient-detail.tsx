@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { patientPath } from "@/lib/patient-route";
 import { useLocation } from "wouter";
 import {
   LayoutDashboard,
@@ -178,7 +179,7 @@ export function PatientDetail({ accessCode, tab }: { accessCode: string; tab: st
     [],
   );
   const navigateTab = useCallback(
-    (t: string) => setLocation(`/patient/${accessCode}/${t}`),
+    (t: string) => setLocation(patientPath(accessCode, t)),
     [setLocation, accessCode],
   );
   // With a Doctor Portal pass the doctor can look, not act: no settings, messages, or alerts.
@@ -301,7 +302,7 @@ export function PatientDetail({ accessCode, tab }: { accessCode: string; tab: st
             return (
               <button
                 key={item.id}
-                onClick={() => setLocation(`/patient/${detail.accessCode}/${item.id}`)}
+                onClick={() => setLocation(patientPath(detail.accessCode, item.id))}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
                   isActive
                     ? "bg-primary/10 text-primary border border-primary/20"
@@ -376,7 +377,7 @@ export function PatientDetail({ accessCode, tab }: { accessCode: string; tab: st
         <div className="max-w-[1600px] mx-auto p-5 lg:p-6 space-y-5">
           {DRILL_DOWN.includes(current) && (
             <button
-              onClick={() => setLocation(`/patient/${detail.accessCode}/overview`)}
+              onClick={() => setLocation(patientPath(detail.accessCode, "overview"))}
               className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
             >
               <ArrowLeft className="w-4 h-4" /> Back to Overview

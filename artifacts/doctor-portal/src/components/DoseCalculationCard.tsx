@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { patientPath } from "@/lib/patient-route";
 import { useLocation } from "wouter";
 import { AlertTriangle, CheckCircle2, ChevronDown, Info, NotebookPen } from "lucide-react";
 import { useSendDoctorMessage, type PatientSnapshot } from "@doctor-portal/api-client-react";
@@ -174,7 +175,7 @@ function NoteToParents({ detail, calc, onDone }: { detail: PatientDetail; calc: 
           Send note to parents
         </Button>
         <button
-          onClick={() => setLocation(`/patient/${detail.accessCode}/orders`)}
+          onClick={() => setLocation(patientPath(detail.accessCode, "orders"))}
           className="text-xs text-primary hover:underline"
         >
           Propose new settings instead

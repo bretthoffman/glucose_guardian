@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { patientPath } from "@/lib/patient-route";
 import { useLocation } from "wouter";
 import { AlertTriangle, Bell, CheckCircle2, Clock, MessageSquare, XCircle } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -68,7 +69,7 @@ export function DoctorAlertsBell() {
                   onClick={() => {
                     setOpen(false);
                     setLocation(
-                      `/patient/${a.accessCode}/${a.kind === "nurse_message" ? "messages" : "overview"}`,
+                      patientPath(a.accessCode, a.kind === "nurse_message" ? "messages" : "overview"),
                     );
                   }}
                   className={`w-full text-left px-3 py-2.5 flex items-start gap-2.5 hover:bg-secondary/60 border-b border-border/60 last:border-b-0 ${

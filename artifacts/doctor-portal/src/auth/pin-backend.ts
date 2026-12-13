@@ -17,11 +17,12 @@ export function hashPin(pin: string): string {
 }
 
 /** Persist the account PIN. Returns false when the backend route is unavailable (→ local-only). */
-export async function setAccountPin(pinHash: string): Promise<boolean> {
+export async function setAccountPin(pin: string): Promise<boolean> {
   try {
+    // Raw PIN over TLS, like the password — the server stores an scrypt digest, never the pin.
     await customFetch("/api/doctor/me/pin", {
       method: "POST",
-      body: JSON.stringify({ pinHash }),
+      body: JSON.stringify({ pin }),
     });
     return true;
   } catch {
@@ -35,11 +36,11 @@ export async function setAccountPin(pinHash: string): Promise<boolean> {
  *  - `null` when there's nothing to compare against server-side (route missing, offline, or the
  *    account has no server PIN yet) — signalling the caller to fall back to the device-local hash.
  */
-export async function verifyAccountPin(pinHash: string): Promise<boolean | null> {
+export async function verifyAccountPin(pin: string): Promise<boolean | null> {
   try {
     const r = await customFetch<{ valid?: boolean; hasPin?: boolean }>(
       "/api/doctor/me/pin/verify",
-      { method: "POST", body: JSON.stringify({ pinHash }) },
+      { method: "POST", body: JSON.stringify({ pin }) },
     );
     if (!r || r.hasPin === false) return null;
     return !!r.valid;
