@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { apiFetch } from "@/utils/apiClient";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import React, { useState } from "react";
@@ -105,7 +106,7 @@ export default function CGMSetupScreen() {
           ? { username: username.trim(), password, outsideUS }
           : { email: username.trim(), password };
 
-      const res = await fetch(apiUrl(endpoint), {
+      const res = await apiFetch(apiUrl(endpoint), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

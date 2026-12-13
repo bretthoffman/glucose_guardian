@@ -1,4 +1,5 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { apiFetch } from "@/utils/apiClient";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
@@ -391,7 +392,7 @@ export default function FoodScreen() {
   async function fetchGuidance(carbs: number) {
     setIsFetchingGuidance(true);
     try {
-      const res = await fetch(apiUrl("/api/insulin/predict"), {
+      const res = await apiFetch(apiUrl("/api/insulin/predict"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -435,7 +436,7 @@ export default function FoodScreen() {
     setSavedToQuick(false);
     setQuickSource(opts?.source ?? null);
     try {
-      const res = await fetch(apiUrl("/api/food/estimate"), {
+      const res = await apiFetch(apiUrl("/api/food/estimate"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // allowNotFound: this app version renders an honest "I don't know" (older servers ignore it).
@@ -553,7 +554,7 @@ export default function FoodScreen() {
   async function lookupBarcode(code: string) {
     setBarcodeLookup("looking");
     try {
-      const res = await fetch(apiUrl("/api/food/barcode"), {
+      const res = await apiFetch(apiUrl("/api/food/barcode"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code }),
@@ -688,7 +689,7 @@ export default function FoodScreen() {
     }
 
     try {
-      const res = await fetch(apiUrl("/api/food/analyze-photo"), {
+      const res = await apiFetch(apiUrl("/api/food/analyze-photo"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

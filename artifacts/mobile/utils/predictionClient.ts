@@ -9,6 +9,7 @@
  * Predict tap.
  */
 import type { Id } from "../../../convex/_generated/dataModel";
+import { apiFetch } from "@/utils/apiClient";
 import { api, createConvexAuthClient } from "@/utils/convex-auth-client";
 import { apiUrl } from "@/utils/api-base-url";
 import type { ForecastPoint } from "@/utils/glucoseForecast";
@@ -72,7 +73,7 @@ async function doRun(p: PredictionParams): Promise<PredictionResult> {
       refs = null;
     }
 
-    const res = await fetch(apiUrl("/api/predict"), {
+    const res = await apiFetch(apiUrl("/api/predict"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

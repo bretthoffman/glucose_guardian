@@ -11,6 +11,7 @@
  * sessions confirm first, like every other log-creating path.
  */
 import React, { useMemo, useState } from "react";
+import { apiFetch } from "@/utils/apiClient";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -98,7 +99,7 @@ export default function LogMedicineModal({
   const lookupBarcode = async (code: string) => {
     setBarcodeLookup("looking");
     try {
-      const res = await fetch(apiUrl("/api/medicine/barcode"), {
+      const res = await apiFetch(apiUrl("/api/medicine/barcode"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code }),
@@ -128,7 +129,7 @@ export default function LogMedicineModal({
         base64: true,
       });
       if (!img.base64) throw new Error("no image data");
-      const res = await fetch(apiUrl("/api/medicine/label-photo"), {
+      const res = await apiFetch(apiUrl("/api/medicine/label-photo"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ photoBase64: img.base64, mimeType: "image/jpeg" }),

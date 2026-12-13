@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { apiFetch } from "@/utils/apiClient";
 import { consumeDeepLinkNonce } from "@/utils/deepLinkGate";
 import * as Haptics from "expo-haptics";
 import { useLocalSearchParams } from "expo-router";
@@ -444,7 +445,7 @@ export default function ChatScreen() {
         nowMs,
       ).map((r) => ({ glucose: r.glucose, time: formatReadingTimeLabel(r.timestamp, nowMs) }));
 
-      const res = await fetch(apiUrl("/api/chat"), {
+      const res = await apiFetch(apiUrl("/api/chat"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

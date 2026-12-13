@@ -3,6 +3,7 @@
  * pull from MyChart (when available). Nothing is saved until the family taps Save.
  */
 import React, { useState } from "react";
+import { apiFetch } from "@/utils/apiClient";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -90,7 +91,7 @@ export default function AddLabModal({
         format: ImageManipulator.SaveFormat.JPEG,
         base64: true,
       });
-      const res = await fetch(apiUrl("/api/labs/read-photo"), {
+      const res = await apiFetch(apiUrl("/api/labs/read-photo"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ photoBase64: img.base64, mimeType: "image/jpeg" }),

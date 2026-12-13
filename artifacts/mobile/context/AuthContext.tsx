@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { apiFetch, setApiIdentityCode } from "@/utils/apiClient";
 import * as FileSystem from "expo-file-system/legacy";
 import { purgeAccountResidue } from "@/utils/privacySweep";
 import { SECURE_ACCOUNT_KEY, SECURE_CAREGIVER_CODE_KEY, secureGetWithMigration, secureRemoveBoth, secureSetAndClearLegacy } from "@/utils/secureKV";
@@ -910,6 +911,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [caregiverSession, setCaregiverSession] = useState(false);
   const [doctorSession, setDoctorSession] = useState(false);
   const [caregiverCloudCode, setCaregiverCloudCode] = useState<string | null>(null);
+  // Mirror the live code session for the api fetch wrapper's X-Access-Code header (Phase 8).
+  useEffect(() => {
+    setApiIdentityCode(caregiverCloudCode);
+  }, [caregiverCloudCode]);
   /** "legacy" = old 6-char profile caregiverCode; "access" = new Care Circle caregiver access code. */
   const [caregiverCodeKind, setCaregiverCodeKind] = useState<"legacy" | "access" | null>(null);
   /** For a new access-code session: whether it's a caregiver or the patient's own child, + grants. */
@@ -3927,7 +3932,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
         syncedAt: new Date().toISOString(),
       };
-      const res = await fetch(apiUrl("/api/doctor/sync"), {
+      const res = await apiFetch(apiUrl("/api/doctor/sync"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(snapshot),
@@ -3957,7 +3962,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.removeItem(THERAPY_PROPOSAL_KEY).catch(() => {});
     if (!code) return;
     try {
-      await fetch(apiUrl("/api/doctor/order-decision"), {
+      await apiFetch(apiUrl("/api/doctor/order-decision"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ accessCode: code, proposalId: p.id, status }),
