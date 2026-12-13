@@ -586,6 +586,30 @@ const cgmSyncState = defineTable({
   .index("by_user_provider", ["userId", "provider"])
   .index("by_due", ["nextEligibleAt"]);
 
+/**
+ * CGM ingestion health — ONE row per dispatcher shard, overwritten every cron run (never grows).
+ * `utilizationPct` is active connections as a share of the theoretical ceiling
+ * (shardCount × batchLimit × cadenceMinutes); the dispatcher warns in the Convex logs at ≥60%
+ * so capacity gets raised before freshness degrades, not after.
+ */
+const cgmIngestHealth = defineTable({
+  /** "<shard>/<shardCount>", e.g. "0/1". */
+  shardKey: v.string(),
+  updatedAt: v.number(),
+  activeConnections: v.number(),
+  /** Connections due at the start of this run (before the batch cap). */
+  dueAtStart: v.number(),
+  processed: v.number(),
+  inserted: v.number(),
+  failures: v.number(),
+  /** How far past due the oldest due connection was when the run started (queue pressure). */
+  queueLagMs: v.number(),
+  /** Oldest `lastSuccessAt` gap across active connections — worst per-user staleness. */
+  maxSinceSuccessMs: v.optional(v.number()),
+  utilizationPct: v.number(),
+  ceiling: v.number(),
+}).index("by_shardKey", ["shardKey"]);
+
 // ─── Care Circle (account roles + linking) — see CARE_CIRCLE_ROLES_AUDIT_01.md ───────────────
 
 /** Uniform per-member grant object — same shape for links, access codes, and the patient device. */
@@ -1196,6 +1220,7 @@ export default defineSchema({
   patientLibreCredentials,
   patientGlucoseReadings,
   cgmSyncState,
+  cgmIngestHealth,
   careLinks,
   careInvites,
   careAccessCodes,

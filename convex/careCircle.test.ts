@@ -672,3 +672,30 @@ describe("doctor code: a co-guardian may create one, never replace one", () => {
     expect(log.some((e) => e.action.includes("co-guardian") && e.actor === "caregiver")).toBe(true);
   });
 });
+
+describe("findSharedSensorAccounts uses the usernameKey index (Phase 9 / M4)", () => {
+  it("finds an indexed sibling account and, after the backfill, a legacy row too", async () => {
+    const t = convexTest(schema, modules);
+    const me = await t.mutation(internal.testing.seedLegacyUser, { email: "me@example.com", passwordHash: "h-me" });
+    const sibling = await t.mutation(internal.testing.seedLegacyUser, { email: "sib@example.com", passwordHash: "h-sib" });
+    const legacy = await t.mutation(internal.testing.seedLegacyUser, { email: "old@example.com", passwordHash: "h-old" });
+    const stranger = await t.mutation(internal.testing.seedLegacyUser, { email: "other@example.com", passwordHash: "h-x" });
+
+    await t.run(async (ctx) => {
+      const base = { dexcomPassword: "pw", outsideUS: false, updatedAt: 0 };
+      await ctx.db.insert("patientDexcomCredentials", { userId: me, dexcomUsername: "Shared@X.com", usernameKey: "shared@x.com", ...base });
+      await ctx.db.insert("patientDexcomCredentials", { userId: sibling, dexcomUsername: "shared@x.com", usernameKey: "shared@x.com", ...base });
+      // Pre-usernameKey row: invisible to the index until the backfill fills it.
+      await ctx.db.insert("patientDexcomCredentials", { userId: legacy, dexcomUsername: " SHARED@x.com ", ...base });
+      await ctx.db.insert("patientDexcomCredentials", { userId: stranger, dexcomUsername: "unrelated@y.com", usernameKey: "unrelated@y.com", ...base });
+    });
+
+    const before = await t.query(api.careCircle.findSharedSensorAccounts, { userId: me, passwordHash: "h-me" });
+    expect(before?.matches.map((m) => m.email).sort()).toEqual(["sib@example.com"]);
+
+    await t.mutation(internal.credentialBackfill.backfillUsernameKeys, {});
+    const after = await t.query(api.careCircle.findSharedSensorAccounts, { userId: me, passwordHash: "h-me" });
+    expect(after?.matches.map((m) => m.email).sort()).toEqual(["old@example.com", "sib@example.com"]);
+    expect(after?.matches.every((m) => !m.alreadyLinked)).toBe(true);
+  });
+});

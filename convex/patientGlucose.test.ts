@@ -1,5 +1,5 @@
 import { convexTest } from "convex-test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import schema from "./schema";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -64,5 +64,62 @@ describe("patientGlucose.listForDayRange", () => {
       endTimestamp: new Date(2026, 5, 26).toISOString(),
     });
     expect(rows).toEqual([]);
+  });
+});
+
+describe("patientGlucose.clearAll (Phase 9 / M5 — chunked wipe)", () => {
+  it("wipes a history larger than one chunk via scheduled continuations", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = convexTest(schema, modules);
+      const userId = await seedUser(t);
+      await t.run(async (ctx) => {
+        const base = Date.parse("2026-01-01T00:00:00Z");
+        for (let i = 0; i < 1700; i++) {
+          await ctx.db.insert("patientGlucoseReadings", {
+            userId,
+            glucose: 100,
+            timestamp: new Date(base + i * 60_000).toISOString(),
+            anomaly: { warning: false },
+          });
+        }
+      });
+
+      await t.mutation(api.patientGlucose.clearAll, { userId, passwordHash: "ph" });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+      const left = await t.run(async (ctx) =>
+        ctx.db
+          .query("patientGlucoseReadings")
+          .withIndex("by_user_time", (q) => q.eq("userId", userId))
+          .collect(),
+      );
+      expect(left).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a small history is wiped synchronously (no continuation needed)", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await seedUser(t);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 5; i++) {
+        await ctx.db.insert("patientGlucoseReadings", {
+          userId,
+          glucose: 100,
+          timestamp: new Date(1700000000000 + i * 60_000).toISOString(),
+          anomaly: { warning: false },
+        });
+      }
+    });
+    await t.mutation(api.patientGlucose.clearAll, { userId, passwordHash: "ph" });
+    const left = await t.run(async (ctx) =>
+      ctx.db
+        .query("patientGlucoseReadings")
+        .withIndex("by_user_time", (q) => q.eq("userId", userId))
+        .collect(),
+    );
+    expect(left).toHaveLength(0);
   });
 });

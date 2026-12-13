@@ -571,3 +571,82 @@ describe("mobile foreground + caregiver flow", () => {
     expect((await getReadings(t, userId))).toHaveLength(3);
   });
 });
+
+describe("sharding and health (Phase 9 / M1)", () => {
+  it("shards partition the due set disjointly and completely", async () => {
+    const t = convexTest(schema, modules);
+    for (let i = 0; i < 8; i++) await seedDexcom(t);
+    const now = Date.now();
+    const all = await t.query(internal.cgmIngest.listDueState, { now, limit: 20 });
+    const s0 = await t.query(internal.cgmIngest.listDueState, { now, limit: 20, shard: 0, shardCount: 2 });
+    const s1 = await t.query(internal.cgmIngest.listDueState, { now, limit: 20, shard: 1, shardCount: 2 });
+    expect(all).toHaveLength(8);
+    expect(s0.length + s1.length).toBe(8);
+    const key = (r: { userId: unknown; provider: string }) => `${String(r.userId)}:${r.provider}`;
+    const set0 = new Set(s0.map(key));
+    for (const r of s1) expect(set0.has(key(r))).toBe(false);
+  });
+
+  it("two sharded runs together service every connection exactly once", async () => {
+    const t = convexTest(schema, modules);
+    const users: Id<"users">[] = [];
+    for (let i = 0; i < 6; i++) users.push(await seedDexcom(t));
+    // Readings older than the alert window, so no per-insert push evaluation is scheduled.
+    stubFetch([{ test: (u) => u.includes("ReadPublisher"), res: () => json(dexcomItems(2, 5 * MINUTE, 30 * MINUTE)) }]);
+
+    const r0 = await t.action(internal.cgmIngest.runDueIngest, { shard: 0, shardCount: 2 });
+    const r1 = await t.action(internal.cgmIngest.runDueIngest, { shard: 1, shardCount: 2 });
+    expect(r0.processed + r1.processed).toBe(6);
+    for (const u of users) expect((await getState(t, u))?.status).toBe("ok");
+    // Each shard recorded its own health row.
+    const h = await t.run(async (ctx) => await ctx.db.query("cgmIngestHealth").collect());
+    expect(h.map((r) => r.shardKey).sort()).toEqual(["0/2", "1/2"]);
+  });
+
+  it("every run writes a health row, and utilization past 60% warns", async () => {
+    const t = convexTest(schema, modules);
+    await t.action(internal.cgmIngest.runDueIngest, {});
+    const empty = await t.run(async (ctx) =>
+      ctx.db.query("cgmIngestHealth").withIndex("by_shardKey", (q) => q.eq("shardKey", "0/1")).unique(),
+    );
+    expect(empty).not.toBeNull();
+    expect(empty!.activeConnections).toBe(0);
+    expect(empty!.utilizationPct).toBe(0);
+
+    for (let i = 0; i < 7; i++) await seedDexcom(t);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await t.mutation(internal.cgmIngest.recordHealth, {
+        shardKey: "0/1", now: Date.now(), dueAtStart: 0, processed: 0, inserted: 0, failures: 0,
+        queueLagMs: 0, ceiling: 10,
+      });
+      const row = await t.run(async (ctx) =>
+        ctx.db.query("cgmIngestHealth").withIndex("by_shardKey", (q) => q.eq("shardKey", "0/1")).unique(),
+      );
+      expect(row!.utilizationPct).toBe(70);
+      expect(warn.mock.calls.some((c) => String(c[0]).includes("capacity"))).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("a hung Dexcom request times out instead of parking the lane (Phase 9 / M3b)", async () => {
+    const prev = process.env.DEXCOM_REQUEST_TIMEOUT_MS;
+    process.env.DEXCOM_REQUEST_TIMEOUT_MS = "1500";
+    try {
+      const t = convexTest(schema, modules);
+      const hungUser = await seedDexcom(t);
+      stubFetch([
+        { test: (u) => u.includes("ReadPublisher"), res: () => new Promise<Response>(() => {}) as unknown as Response },
+      ]);
+      const started = Date.now();
+      const res = await t.action(internal.cgmIngest.runDueIngest, {});
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(res.failures).toBe(1);
+      expect((await getState(t, hungUser))?.lastFailureCategory).toBe("network_timeout");
+    } finally {
+      if (prev === undefined) delete process.env.DEXCOM_REQUEST_TIMEOUT_MS;
+      else process.env.DEXCOM_REQUEST_TIMEOUT_MS = prev;
+    }
+  });
+});

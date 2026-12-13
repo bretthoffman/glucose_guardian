@@ -16,7 +16,7 @@ import {
   type ReadingRecord,
   type ReadOutcome,
 } from "./core";
-import { libreLluConfig, PROVIDER_LIMITS } from "./config";
+import { dexcomShareConfig, libreLluConfig, PROVIDER_LIMITS } from "./config";
 import {
   type LibreDiagnosticSummary,
   type ProviderDiagnosticCategory,
@@ -65,8 +65,14 @@ const DEXCOM_APP_ID = "d8665ade-9673-4e27-9ff6-92db4ce13d13";
 /** Dexcom error `Code`s that mean the user must fix their credentials (terminal until reconnect). */
 const DEXCOM_INVALID_CRED_CODES = new Set(["AccountPasswordInvalid", "AccountNotFound"]);
 
-export function makeDexcomAdapter(deps?: { fetch?: FetchLike }): ProviderAdapter<DexcomCreds, DexcomSession> {
-  const doFetch: FetchLike = deps?.fetch ?? fetch;
+export function makeDexcomAdapter(
+  deps?: { fetch?: FetchLike; requestTimeoutMs?: number },
+): ProviderAdapter<DexcomCreds, DexcomSession> {
+  const doFetch: FetchLike = fetchWithTimeout(
+    deps?.fetch ?? fetch,
+    deps?.requestTimeoutMs ?? dexcomShareConfig.requestTimeoutMs,
+    "dexcom",
+  );
   const baseFor = (outsideUS: boolean) => (outsideUS ? DEXCOM_BASE_OUS : DEXCOM_BASE);
 
   return {
@@ -462,11 +468,11 @@ export function libreSensorStartMs(data: { connection?: { sensor?: { a?: unknown
 }
 
 /**
- * Wraps a fetch so every LibreLinkUp request gives up after `libreLluConfig.requestTimeoutMs`. The
- * abort surfaces as a thrown error, which the adapter already maps to `network_timeout` (backed off).
- * Libre-only on purpose: the Dexcom adapter's requests are left exactly as they were.
+ * Wraps a fetch so every provider request gives up after `timeoutMs`. The abort surfaces as a
+ * thrown error, which both adapters already map to `network_timeout` (backed off). Applied to BOTH
+ * providers: a single hung upstream call must never park an ingest lane for the whole action.
  */
-export function libreFetchWithTimeout(inner: FetchLike, timeoutMs = libreLluConfig.requestTimeoutMs): FetchLike {
+export function fetchWithTimeout(inner: FetchLike, timeoutMs: number, label: string): FetchLike {
   return (async (input: Parameters<FetchLike>[0], init?: Parameters<FetchLike>[1]) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -474,13 +480,18 @@ export function libreFetchWithTimeout(inner: FetchLike, timeoutMs = libreLluConf
       return await Promise.race([
         inner(input, { ...(init ?? {}), signal: controller.signal }),
         new Promise<never>((_, reject) => {
-          controller.signal.addEventListener("abort", () => reject(new Error("libre request timed out")));
+          controller.signal.addEventListener("abort", () => reject(new Error(`${label} request timed out`)));
         }),
       ]);
     } finally {
       clearTimeout(timer);
     }
   }) as FetchLike;
+}
+
+/** Libre flavor (kept for existing call sites/tests): times out after `libreLluConfig.requestTimeoutMs`. */
+export function libreFetchWithTimeout(inner: FetchLike, timeoutMs = libreLluConfig.requestTimeoutMs): FetchLike {
+  return fetchWithTimeout(inner, timeoutMs, "libre");
 }
 
 export function makeLibreAdapter(deps?: { fetch?: FetchLike }): ProviderAdapter<LibreCreds, LibreSession> {

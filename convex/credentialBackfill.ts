@@ -19,9 +19,32 @@ export const status = internalQuery({
     const dexcom = await ctx.db.query("patientDexcomCredentials").collect();
     const libre = await ctx.db.query("patientLibreCredentials").collect();
     return {
-      dexcom: { total: dexcom.length, encrypted: dexcom.filter((r) => isEncryptedCredential(r.dexcomPassword)).length },
+      dexcom: {
+        total: dexcom.length,
+        encrypted: dexcom.filter((r) => isEncryptedCredential(r.dexcomPassword)).length,
+        missingUsernameKey: dexcom.filter((r) => !r.usernameKey).length,
+      },
       libre: { total: libre.length, encrypted: libre.filter((r) => isEncryptedCredential(r.librePassword)).length },
     };
+  },
+});
+
+/**
+ * Phase 9 / M4: fill `usernameKey` on Dexcom credential rows that predate the field, so
+ * `careCircle.findSharedSensorAccounts` can rely entirely on the `by_usernameKey` index.
+ * Every write site already sets it; this is idempotent and touches nothing else.
+ */
+export const backfillUsernameKeys = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const dexcom = await ctx.db.query("patientDexcomCredentials").collect();
+    let filled = 0;
+    for (const row of dexcom) {
+      if (row.usernameKey) continue;
+      await ctx.db.patch(row._id, { usernameKey: row.dexcomUsername.trim().toLowerCase() });
+      filled++;
+    }
+    return { filled, total: dexcom.length };
   },
 });
 

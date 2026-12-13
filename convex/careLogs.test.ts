@@ -1,5 +1,5 @@
 import { convexTest } from "convex-test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import schema from "./schema";
 import { api, internal } from "./_generated/api";
 
@@ -338,5 +338,39 @@ describe("renaming an access code updates bylines it already wrote", () => {
     const after = await t.query(api.careLogs.listLogs, { userId: owner, passwordHash: "ht", patientUserId: owner });
     expect(after!.foodLog[0].authorName).toBe("Sitter");
     await t.finishInProgressScheduledFunctions();
+  });
+});
+
+describe("clearFood survives histories larger than one transaction chunk (Phase 9 / M5)", () => {
+  it("wipes 1,200 food rows via scheduled continuations", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = convexTest(schema, modules);
+      const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "big@example.com", passwordHash: "hb" });
+      await t.run(async (ctx: any) => {
+        for (let i = 0; i < 1200; i++) {
+          await ctx.db.insert("careFoodLogs", {
+            patientUserId: owner,
+            authorName: "Mom",
+            createdAt: i,
+            clientId: `bulk${i}`,
+            timestamp: new Date(1700000000000 + i * 60_000).toISOString(),
+            foodName: "Snack",
+            estimatedCarbs: 10,
+            insulinUnits: 0.5,
+            confidence: "high",
+            fromPhoto: false,
+          });
+        }
+      });
+
+      await t.mutation(api.careLogs.clearFood, { userId: owner, passwordHash: "hb", patientUserId: owner });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+      const rows = await t.run(async (ctx: any) => await ctx.db.query("careFoodLogs").collect());
+      expect(rows).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

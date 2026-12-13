@@ -78,11 +78,33 @@ export const libreLluConfig = {
   },
 };
 
-/** Operational knobs (Convex env vars, with defaults). */
+/**
+ * Dexcom Share request cap — same role as `libreLluConfig.requestTimeoutMs`: a hung Dexcom call
+ * must never park an ingest lane for the whole action. 15s is ~5× the observed p99; a timeout maps
+ * to `network_timeout` and backs off like any transient failure.
+ */
+export const dexcomShareConfig = {
+  get requestTimeoutMs(): number {
+    return envInt("DEXCOM_REQUEST_TIMEOUT_MS", 15_000);
+  },
+};
+
+/**
+ * Operational knobs (Convex env vars, with defaults).
+ *
+ * Capacity envelope (per shard): the cron fires every minute and each connection becomes due every
+ * `cadenceMinutes` (5), so the ceiling is `batchLimit × 5` connections before per-user freshness
+ * stretches past tolerance. At the defaults (batchLimit 40) that is 200 connections per shard —
+ * ~12× today's active connections and ~4× the 3×-families growth target. Worst-case run wall time
+ * (every request hitting its 15s timeout) exceeds the lease, which is fine by design: leases +
+ * `generation` guards make overlapping runs safe, and the success path is 1–3s per connection.
+ * The dispatcher records utilization in `cgmIngestHealth` each run and warns in the Convex logs at
+ * ≥60% of ceiling; past that, raise `CGM_INGEST_BATCH_LIMIT` or add a shard (see `crons.ts`).
+ */
 export const ingestConfig = {
   /** Max connections processed per dispatcher run (bounded workload). */
   get batchLimit(): number {
-    return envInt("CGM_INGEST_BATCH_LIMIT", 25);
+    return envInt("CGM_INGEST_BATCH_LIMIT", 40);
   },
   /** Max pre-existing connections seeded into the work queue per run. */
   get seedLimit(): number {
@@ -92,9 +114,9 @@ export const ingestConfig = {
   get leaseMs(): number {
     return envInt("CGM_INGEST_LEASE_MS", 2 * MINUTE);
   },
-  /** In-run concurrency across claimed connections. */
+  /** In-run concurrency per provider lane: 8 → a worst-case full lane is 5 waves of parallel fetches. */
   get concurrency(): number {
-    return envInt("CGM_INGEST_CONCURRENCY", 5);
+    return envInt("CGM_INGEST_CONCURRENCY", 8);
   },
   /**
    * Minimum spacing between client-triggered expedited syncs for a connection. Repeated AppState

@@ -1,6 +1,7 @@
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { ConvexError, v } from "convex/values";
 import { legacyAuthArgs, userCompat } from "./identity";
 
@@ -225,6 +226,24 @@ export const upsertBatch = mutation({
   },
 });
 
+/**
+ * Deletes per transaction during a wipe. CGM history grows ~288 rows/day with no cap, so an
+ * all-at-once delete crosses Convex's per-mutation limits within weeks of ingestion — the wipe
+ * would just throw. Each chunk deletes a bounded slice and schedules the next until done.
+ */
+const CLEAR_CHUNK = 800;
+
+async function deleteGlucoseChunk(ctx: MutationCtx, userId: Id<"users">): Promise<boolean> {
+  const rows = await ctx.db
+    .query("patientGlucoseReadings")
+    .withIndex("by_user_time", (q) => q.eq("userId", userId))
+    .take(CLEAR_CHUNK + 1);
+  for (const r of rows.slice(0, CLEAR_CHUNK)) {
+    await ctx.db.delete(r._id);
+  }
+  return rows.length > CLEAR_CHUNK; // more remain
+}
+
 export const clearAll = mutation({
   args: {
     ...legacyAuthArgs,
@@ -233,12 +252,25 @@ export const clearAll = mutation({
     const user = await userCompat(ctx, args);
     const ok = user !== null;
     if (!ok) throw new ConvexError("Unauthorized");
-    const rows = await ctx.db
-      .query("patientGlucoseReadings")
-      .withIndex("by_user_time", (q) => q.eq("userId", user!._id))
-      .collect();
-    for (const r of rows) {
-      await ctx.db.delete(r._id);
+    if (await deleteGlucoseChunk(ctx, user!._id)) {
+      await ctx.scheduler.runAfter(0, internal.patientGlucose.clearAllChunk, {
+        userId: user!._id,
+        remainingChunks: 200, // ≥160k rows (~1.5 years) before a second tap is ever needed
+      });
+    }
+  },
+});
+
+/** Continuation of `clearAll`: authorization happened in the scheduling mutation. */
+export const clearAllChunk = internalMutation({
+  args: { userId: v.id("users"), remainingChunks: v.number() },
+  handler: async (ctx, args) => {
+    if (args.remainingChunks <= 0) return;
+    if (await deleteGlucoseChunk(ctx, args.userId)) {
+      await ctx.scheduler.runAfter(0, internal.patientGlucose.clearAllChunk, {
+        userId: args.userId,
+        remainingChunks: args.remainingChunks - 1,
+      });
     }
   },
 });

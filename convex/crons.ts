@@ -14,6 +14,12 @@ const crons = cronJobs();
  * Each connection is claimed under an expiring lease, so overlapping runs are safe and a crashed
  * worker's connection becomes eligible again on the next pass. Normal per-connection cadence is
  * ~5 min (set by `decideSchedule`); this 1-min tick just picks up whatever is due, fairly.
+ *
+ * Capacity: ceiling ≈ batchLimit × 5 connections per shard (see `cgm/config.ts`). The dispatcher
+ * writes per-run health to `cgmIngestHealth` and warns in these logs at ≥60% of ceiling. To scale
+ * horizontally, split the hash space across TWO cron lines (each services its own stable bucket):
+ *   crons.interval("cgm-ingest-due",   { minutes: 1 }, internal.cgmIngest.runDueIngest, { shard: 0, shardCount: 2 });
+ *   crons.interval("cgm-ingest-due-b", { minutes: 1 }, internal.cgmIngest.runDueIngest, { shard: 1, shardCount: 2 });
  */
 crons.interval("cgm-ingest-due", { minutes: 1 }, internal.cgmIngest.runDueIngest, {});
 

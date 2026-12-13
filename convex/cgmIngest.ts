@@ -57,16 +57,43 @@ const glucoseEntryPayload = v.object({
 
 /* ============================ work-queue queries ============================ */
 
-/** INTERNAL: due connections (oldest-due first → fair), bounded by `limit`. */
+/** Stable shard bucket for a connection (djb2). Deterministic so a connection always lands in the same shard. */
+export function shardOf(userId: string, provider: string, shardCount: number): number {
+  if (shardCount <= 1) return 0;
+  const s = `${userId}:${provider}`;
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return h % shardCount;
+}
+
+/**
+ * INTERNAL: due connections (oldest-due first → fair), bounded by `limit`.
+ * With `shardCount > 1` the candidate window widens to `limit × shardCount` and only this shard's
+ * bucket is kept, so N sharded crons together service N × batchLimit distinct connections a minute
+ * (filtering a `limit`-sized window would make every shard fight over the same head of the queue).
+ */
 export const listDueState = internalQuery({
-  args: { now: v.number(), limit: v.number() },
-  handler: async (ctx, args): Promise<Array<{ userId: Id<"users">; provider: Provider }>> => {
+  args: {
+    now: v.number(),
+    limit: v.number(),
+    shard: v.optional(v.number()),
+    shardCount: v.optional(v.number()),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<Array<{ userId: Id<"users">; provider: Provider; nextEligibleAt: number }>> => {
+    const shardCount = Math.max(1, args.shardCount ?? 1);
+    const shard = Math.min(Math.max(0, args.shard ?? 0), shardCount - 1);
     const rows = await ctx.db
       .query("cgmSyncState")
       .withIndex("by_due", (q) => q.lte("nextEligibleAt", args.now))
       .order("asc")
-      .take(args.limit);
-    return rows.map((r) => ({ userId: r.userId, provider: r.provider }));
+      .take(args.limit * shardCount);
+    return rows
+      .filter((r) => shardOf(r.userId, r.provider, shardCount) === shard)
+      .slice(0, args.limit)
+      .map((r) => ({ userId: r.userId, provider: r.provider, nextEligibleAt: r.nextEligibleAt }));
   },
 });
 
@@ -512,6 +539,66 @@ export const completeSync = internalMutation({
   },
 });
 
+/**
+ * INTERNAL: record this run's health in `cgmIngestHealth` (one row per shard, overwritten — never
+ * grows) and warn when active connections pass 60% of the capacity ceiling. The warn is the M1
+ * "alert": it lands in the Convex logs, which both partners watch, long before freshness degrades.
+ */
+export const recordHealth = internalMutation({
+  args: {
+    shardKey: v.string(),
+    now: v.number(),
+    dueAtStart: v.number(),
+    processed: v.number(),
+    inserted: v.number(),
+    failures: v.number(),
+    queueLagMs: v.number(),
+    /** Theoretical ceiling for the WHOLE system (shardCount × batchLimit × cadence). */
+    ceiling: v.number(),
+  },
+  handler: async (ctx, args) => {
+    // Bounded scan: at 1000+ connections this metric undercounts rather than blowing limits —
+    // and utilization would read ≥100% long before then anyway.
+    const states = await ctx.db.query("cgmSyncState").take(1000);
+    const activeConnections = states.length;
+    let maxSinceSuccessMs: number | undefined;
+    for (const s of states) {
+      if (s.lastSuccessAt != null) {
+        const gap = args.now - s.lastSuccessAt;
+        if (maxSinceSuccessMs === undefined || gap > maxSinceSuccessMs) maxSinceSuccessMs = gap;
+      }
+    }
+    const utilizationPct = args.ceiling > 0 ? Math.round((activeConnections / args.ceiling) * 100) : 0;
+
+    const existing = await ctx.db
+      .query("cgmIngestHealth")
+      .withIndex("by_shardKey", (q) => q.eq("shardKey", args.shardKey))
+      .unique();
+    const doc = {
+      shardKey: args.shardKey,
+      updatedAt: args.now,
+      activeConnections,
+      dueAtStart: args.dueAtStart,
+      processed: args.processed,
+      inserted: args.inserted,
+      failures: args.failures,
+      queueLagMs: args.queueLagMs,
+      maxSinceSuccessMs,
+      utilizationPct,
+      ceiling: args.ceiling,
+    };
+    if (existing) await ctx.db.replace(existing._id, doc);
+    else await ctx.db.insert("cgmIngestHealth", doc);
+
+    if (utilizationPct >= 60) {
+      console.warn(
+        `[cgmIngest] capacity ${utilizationPct}% of ceiling (${activeConnections}/${args.ceiling} connections) — raise CGM_INGEST_BATCH_LIMIT or add a dispatcher shard (see convex/crons.ts)`,
+      );
+    }
+    return { utilizationPct };
+  },
+});
+
 /* =============================== orchestration =============================== */
 
 function jitterMs(success: boolean): number {
@@ -652,15 +739,34 @@ async function processConnection(
  * flow through this one dispatcher.
  */
 export const runDueIngest = internalAction({
-  args: {},
-  handler: async (ctx): Promise<{ processed: number; inserted: number; failures: number; seeded: number }> => {
+  // Optional sharding: a second cron line with { shard: 1, shardCount: 2 } doubles the ceiling
+  // (each shard services its own stable hash bucket). The default single cron is shard 0 of 1.
+  args: { shard: v.optional(v.number()), shardCount: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<{ processed: number; inserted: number; failures: number; seeded: number }> => {
     const now = Date.now();
-    const seeded = await ctx.runMutation(internal.cgmIngest.seedMissingState, {
+    const shardCount = Math.max(1, args.shardCount ?? 1);
+    const shard = Math.min(Math.max(0, args.shard ?? 0), shardCount - 1);
+    // Seeding is idempotent and cheap; only shard 0 does it so N shards don't race the same scan.
+    const seeded =
+      shard === 0
+        ? await ctx.runMutation(internal.cgmIngest.seedMissingState, {
+            now,
+            limit: ingestConfig.seedLimit,
+          })
+        : 0;
+    const due = await ctx.runQuery(internal.cgmIngest.listDueState, {
       now,
-      limit: ingestConfig.seedLimit,
+      limit: ingestConfig.batchLimit,
+      shard,
+      shardCount,
     });
-    const due = await ctx.runQuery(internal.cgmIngest.listDueState, { now, limit: ingestConfig.batchLimit });
+    const shardKey = `${shard}/${shardCount}`;
+    const ceiling = shardCount * ingestConfig.batchLimit * 5; // 5 = per-connection cadence minutes on a 1-min cron
+    const queueLagMs = due.length ? Math.max(0, now - Math.min(...due.map((d) => d.nextEligibleAt))) : 0;
     if (due.length === 0) {
+      await ctx.runMutation(internal.cgmIngest.recordHealth, {
+        shardKey, now, dueAtStart: 0, processed: 0, inserted: 0, failures: 0, queueLagMs: 0, ceiling,
+      });
       return { processed: 0, inserted: 0, failures: 0, seeded };
     }
 
@@ -704,8 +810,11 @@ export const runDueIngest = internalAction({
       runLane(due.filter((d) => d.provider === "libre"), "libre"),
     ]);
 
+    await ctx.runMutation(internal.cgmIngest.recordHealth, {
+      shardKey, now, dueAtStart: due.length, processed, inserted, failures, queueLagMs, ceiling,
+    });
     console.log(
-      `[cgmIngest] due run: processed=${processed} inserted=${inserted} failures=${failures} seeded=${seeded}`,
+      `[cgmIngest] due run: shard=${shardKey} processed=${processed} inserted=${inserted} failures=${failures} seeded=${seeded} queueLagMs=${queueLagMs}`,
     );
     return { processed, inserted, failures, seeded };
   },

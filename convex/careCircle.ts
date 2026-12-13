@@ -1204,19 +1204,21 @@ export const findSharedSensorAccounts = query({
       .query("patientDexcomCredentials")
       .withIndex("by_userId", (q) => q.eq("userId", user._id))
       .unique();
-    // Match on the actual Dexcom username (server-only) so this works regardless of whether the
-    // indexed `usernameKey` has been backfilled — no reconnect required.
     const key = (mine?.usernameKey ?? mine?.dexcomUsername ?? "").trim().toLowerCase();
     if (!key) {
       return { hasCredentials: !!mine, matches: [] as { userId: Id<"users">; email: string; name: string; alreadyLinked: boolean }[] };
     }
-    const all = await ctx.db.query("patientDexcomCredentials").collect();
+    // Indexed lookup — every write site sets `usernameKey` and the old rows were backfilled
+    // (credentialBackfill.backfillUsernameKeys), so the index is complete and this query no longer
+    // scales with the whole credentials table.
+    const sameSensor = await ctx.db
+      .query("patientDexcomCredentials")
+      .withIndex("by_usernameKey", (q) => q.eq("usernameKey", key))
+      .take(25);
 
     const matches: { userId: Id<"users">; email: string; name: string; alreadyLinked: boolean }[] = [];
-    for (const row of all) {
+    for (const row of sameSensor) {
       if (row.userId === user._id) continue;
-      const rowKey = (row.usernameKey ?? row.dexcomUsername ?? "").trim().toLowerCase();
-      if (rowKey !== key) continue;
       const matchUser = await ctx.db.get(row.userId);
       if (!matchUser) continue;
       const profile = await ctx.db

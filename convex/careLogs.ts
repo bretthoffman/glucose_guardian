@@ -11,7 +11,7 @@
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import { legacyAuthArgs, requireUserCompat, userCompat } from "./identity";
 import { careAccessAllowed, type CareAccess } from "./careSchedule";
@@ -21,6 +21,14 @@ const INSULIN_CAP = 500;
 const FINGER_STICK_CAP = 300;
 const MEDICINE_CAP = 300;
 const PEN_CAP = 200;
+/**
+ * Per-insert prune window: the caps above hold each table near its cap, so reading `cap + slack`
+ * bounds every prune instead of collecting the whole history (a circle-join copy can briefly push
+ * past a cap; anything beyond the slack is swept up by the next inserts).
+ */
+const PRUNE_SLACK = 50;
+/** Deletes per transaction for the clear-* mutations; the remainder continues via the scheduler. */
+const CLEAR_CHUNK = 500;
 
 const foodEntryPayload = v.object({
   clientId: v.string(),
@@ -309,7 +317,7 @@ async function pruneFood(ctx: MutationCtx, patientUserId: Id<"users">) {
     .query("careFoodLogs")
     .withIndex("by_patient_time", (q) => q.eq("patientUserId", patientUserId))
     .order("desc")
-    .collect();
+    .take(FOOD_CAP + PRUNE_SLACK);
   for (const row of rows.slice(FOOD_CAP)) await deleteFoodRow(ctx, row);
 }
 
@@ -318,7 +326,7 @@ async function pruneInsulin(ctx: MutationCtx, patientUserId: Id<"users">) {
     .query("careInsulinLogs")
     .withIndex("by_patient_time", (q) => q.eq("patientUserId", patientUserId))
     .order("desc")
-    .collect();
+    .take(INSULIN_CAP + PRUNE_SLACK);
   for (const row of rows.slice(INSULIN_CAP)) await ctx.db.delete(row._id);
 }
 
@@ -327,7 +335,7 @@ async function pruneFingerSticks(ctx: MutationCtx, patientUserId: Id<"users">) {
     .query("careFingerSticks")
     .withIndex("by_patient_time", (q) => q.eq("patientUserId", patientUserId))
     .order("desc")
-    .collect();
+    .take(FINGER_STICK_CAP + PRUNE_SLACK);
   for (const row of rows.slice(FINGER_STICK_CAP)) await ctx.db.delete(row._id);
 }
 
@@ -336,7 +344,7 @@ async function pruneMedicine(ctx: MutationCtx, patientUserId: Id<"users">) {
     .query("careMedicineLogs")
     .withIndex("by_patient_time", (q) => q.eq("patientUserId", patientUserId))
     .order("desc")
-    .collect();
+    .take(MEDICINE_CAP + PRUNE_SLACK);
   for (const row of rows.slice(MEDICINE_CAP)) await ctx.db.delete(row._id);
 }
 
@@ -345,7 +353,7 @@ async function prunePens(ctx: MutationCtx, patientUserId: Id<"users">) {
     .query("carePens")
     .withIndex("by_patient_opened", (q) => q.eq("patientUserId", patientUserId))
     .order("desc")
-    .collect();
+    .take(PEN_CAP + PRUNE_SLACK);
   // Only ENDED pens are ever pruned — an open pen is never dropped, however old.
   const ended = rows.filter((r) => r.endedOn != null);
   const keepEnded = Math.max(0, PEN_CAP - (rows.length - ended.length));
@@ -1184,6 +1192,25 @@ async function resolveClearAuth(
   return !!link && link.status === "active" && link.permissions.log;
 }
 
+/** One bounded chunk of a food wipe; says whether more rows remain. */
+async function clearFoodChunkFor(ctx: MutationCtx, patientUserId: Id<"users">): Promise<boolean> {
+  const rows = await ctx.db
+    .query("careFoodLogs")
+    .withIndex("by_patient_time", (q) => q.eq("patientUserId", patientUserId))
+    .take(CLEAR_CHUNK + 1);
+  for (const row of rows.slice(0, CLEAR_CHUNK)) await deleteFoodRow(ctx, row);
+  return rows.length > CLEAR_CHUNK;
+}
+
+async function clearInsulinChunkFor(ctx: MutationCtx, patientUserId: Id<"users">): Promise<boolean> {
+  const rows = await ctx.db
+    .query("careInsulinLogs")
+    .withIndex("by_patient_time", (q) => q.eq("patientUserId", patientUserId))
+    .take(CLEAR_CHUNK + 1);
+  for (const row of rows.slice(0, CLEAR_CHUNK)) await ctx.db.delete(row._id);
+  return rows.length > CLEAR_CHUNK;
+}
+
 export const clearFood = mutation({
   args: { ...legacyAuthArgs, patientUserId: v.id("users") },
   handler: async (ctx, args) => {
@@ -1191,11 +1218,26 @@ export const clearFood = mutation({
     const patientUserId =
       args.patientUserId === user._id ? await circleBucketFor(ctx, user._id) : args.patientUserId;
     if (!(await resolveClearAuth(ctx, user._id, patientUserId))) throw new ConvexError("Not allowed");
-    const rows = await ctx.db
-      .query("careFoodLogs")
-      .withIndex("by_patient_time", (q) => q.eq("patientUserId", patientUserId))
-      .collect();
-    for (const row of rows) await deleteFoodRow(ctx, row);
+    if (await clearFoodChunkFor(ctx, patientUserId)) {
+      await ctx.scheduler.runAfter(0, internal.careLogs.clearFoodChunk, {
+        patientUserId,
+        remainingChunks: 50,
+      });
+    }
+  },
+});
+
+/** Continuation of `clearFood`: authorization happened in the scheduling mutation. */
+export const clearFoodChunk = internalMutation({
+  args: { patientUserId: v.id("users"), remainingChunks: v.number() },
+  handler: async (ctx, args) => {
+    if (args.remainingChunks <= 0) return;
+    if (await clearFoodChunkFor(ctx, args.patientUserId)) {
+      await ctx.scheduler.runAfter(0, internal.careLogs.clearFoodChunk, {
+        patientUserId: args.patientUserId,
+        remainingChunks: args.remainingChunks - 1,
+      });
+    }
   },
 });
 
@@ -1206,11 +1248,26 @@ export const clearInsulin = mutation({
     const patientUserId =
       args.patientUserId === user._id ? await circleBucketFor(ctx, user._id) : args.patientUserId;
     if (!(await resolveClearAuth(ctx, user._id, patientUserId))) throw new ConvexError("Not allowed");
-    const rows = await ctx.db
-      .query("careInsulinLogs")
-      .withIndex("by_patient_time", (q) => q.eq("patientUserId", patientUserId))
-      .collect();
-    for (const row of rows) await ctx.db.delete(row._id);
+    if (await clearInsulinChunkFor(ctx, patientUserId)) {
+      await ctx.scheduler.runAfter(0, internal.careLogs.clearInsulinChunk, {
+        patientUserId,
+        remainingChunks: 50,
+      });
+    }
+  },
+});
+
+/** Continuation of `clearInsulin`: authorization happened in the scheduling mutation. */
+export const clearInsulinChunk = internalMutation({
+  args: { patientUserId: v.id("users"), remainingChunks: v.number() },
+  handler: async (ctx, args) => {
+    if (args.remainingChunks <= 0) return;
+    if (await clearInsulinChunkFor(ctx, args.patientUserId)) {
+      await ctx.scheduler.runAfter(0, internal.careLogs.clearInsulinChunk, {
+        patientUserId: args.patientUserId,
+        remainingChunks: args.remainingChunks - 1,
+      });
+    }
   },
 });
 

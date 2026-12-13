@@ -122,9 +122,9 @@ describe("credential storage wiring", () => {
     expect(second.skipped).toBe(1);
 
     const status = (await t.query(internal.credentialBackfill.status, {})) as {
-      dexcom: { total: number; encrypted: number };
+      dexcom: { total: number; encrypted: number; missingUsernameKey: number };
     };
-    expect(status.dexcom).toEqual({ total: 1, encrypted: 1 });
+    expect(status.dexcom).toEqual({ total: 1, encrypted: 1, missingUsernameKey: 0 });
 
     // And the converted row still serves the original password.
     const served = (await t.mutation(api.patientDexcomSecrets.getCredentialsForServer, {
@@ -133,5 +133,31 @@ describe("credential storage wiring", () => {
       passwordHash: "hash-cgm",
     })) as { dexcomPassword: string };
     expect(served.dexcomPassword).toBe("plain-dex");
+  });
+});
+
+describe("usernameKey backfill (Phase 9 / M4)", () => {
+  it("fills legacy rows (normalized) so the shared-sensor index is complete, idempotently", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await t.run(async (ctx) =>
+      ctx.db.insert("users", { email: "legacy@x.com", passwordHash: "p", createdAt: 0, updatedAt: 0 }),
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.insert("patientDexcomCredentials", {
+        userId,
+        dexcomUsername: " Shared@Email.com ",
+        dexcomPassword: "pw",
+        outsideUS: false,
+        updatedAt: 0,
+      });
+    });
+
+    const res = await t.mutation(internal.credentialBackfill.backfillUsernameKeys, {});
+    expect(res).toEqual({ filled: 1, total: 1 });
+    const row = await t.run(async (ctx) => await ctx.db.query("patientDexcomCredentials").first());
+    expect(row!.usernameKey).toBe("shared@email.com");
+
+    const again = await t.mutation(internal.credentialBackfill.backfillUsernameKeys, {});
+    expect(again.filled).toBe(0);
   });
 });
