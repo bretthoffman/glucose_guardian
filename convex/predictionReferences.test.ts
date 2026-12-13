@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import {
   classifyTrend,
   combineStrength,
@@ -71,7 +71,7 @@ describe("predictionMatch (pure)", () => {
 // ── the query ────────────────────────────────────────────────────────────────────────────────
 
 async function setupPatient(t: any) {
-  const patient = await t.mutation(api.auth.register, { email: "mom@example.com", passwordHash: HASH_A });
+  const patient = await t.mutation(internal.testing.seedLegacyUser, { email: "mom@example.com", passwordHash: HASH_A });
   await t.mutation(api.patientProfile.replace, {
     userId: patient,
     passwordHash: HASH_A,

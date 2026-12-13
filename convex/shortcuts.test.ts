@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { cleanShortcutIds } from "./shortcuts";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
@@ -12,8 +12,8 @@ const perms = { viewReadings: true, viewLogs: true, log: true, useCalculator: tr
 describe("shortcuts", () => {
   it("each person keeps their own list, accounts and codes alike", async () => {
     const t = convexTest(schema, modules);
-    const mom = await t.mutation(api.auth.register, { email: "mom@example.com", passwordHash: "h-m" });
-    const dad = await t.mutation(api.auth.register, { email: "dad@example.com", passwordHash: "h-d" });
+    const mom = await t.mutation(internal.testing.seedLegacyUser, { email: "mom@example.com", passwordHash: "h-m" });
+    const dad = await t.mutation(internal.testing.seedLegacyUser, { email: "dad@example.com", passwordHash: "h-d" });
     await t.run(async (ctx) => {
       const now = Date.now();
       await ctx.db.insert("careAccessCodes", {

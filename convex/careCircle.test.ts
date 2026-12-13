@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
 
@@ -10,8 +10,8 @@ const HASH_B = "hash-b";
 
 async function setup() {
   const t = convexTest(schema, modules);
-  const patient = await t.mutation(api.auth.register, { email: "parent-a@example.com", passwordHash: HASH_A });
-  const member = await t.mutation(api.auth.register, { email: "parent-b@example.com", passwordHash: HASH_B });
+  const patient = await t.mutation(internal.testing.seedLegacyUser, { email: "parent-a@example.com", passwordHash: HASH_A });
+  const member = await t.mutation(internal.testing.seedLegacyUser, { email: "parent-b@example.com", passwordHash: HASH_B });
   // Patient needs a profile so displayName/childName resolve.
   await t.mutation(api.patientProfile.replace, {
     userId: patient,
@@ -103,7 +103,7 @@ describe("co-guardian invite → redeem → link", () => {
 
   it("delivers a directed invite to the target's inbox and lets only them accept", async () => {
     const { t, patient, member } = await setup();
-    const other = await t.mutation(api.auth.register, { email: "stranger@example.com", passwordHash: "hash-c" });
+    const other = await t.mutation(internal.testing.seedLegacyUser, { email: "stranger@example.com", passwordHash: "hash-c" });
 
     const inv = await t.mutation(api.careCircle.createInvite, {
       userId: patient,
@@ -217,8 +217,8 @@ describe("co-guardian log bylines credit the guardian, not the shared child", ()
     // The reported bug: Brian (owner) and Brittany (member) each typed "Bella" (the child) as their
     // account's child name. Both their logs showed "Bella" instead of their own names.
     const t = convexTest(schema, modules);
-    const brian = await t.mutation(api.auth.register, { email: "brian@example.com", passwordHash: "hash-brian" });
-    const brittany = await t.mutation(api.auth.register, { email: "brittany@example.com", passwordHash: "hash-britt" });
+    const brian = await t.mutation(internal.testing.seedLegacyUser, { email: "brian@example.com", passwordHash: "hash-brian" });
+    const brittany = await t.mutation(internal.testing.seedLegacyUser, { email: "brittany@example.com", passwordHash: "hash-britt" });
     await t.mutation(api.patientProfile.replace, {
       userId: brian,
       passwordHash: "hash-brian",
@@ -251,7 +251,7 @@ describe("co-guardian log bylines credit the guardian, not the shared child", ()
 
   it("re-derives bylines live, repairing rows stored under the child name and reflecting renames", async () => {
     const t = convexTest(schema, modules);
-    const owner = await t.mutation(api.auth.register, { email: "owner@example.com", passwordHash: "h-own" });
+    const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "owner@example.com", passwordHash: "h-own" });
     await t.mutation(api.patientProfile.replace, {
       userId: owner, passwordHash: "h-own",
       profile: { childName: "Bella", accountRole: "parent", diabetesType: "type1", dateOfBirth: "2014-01-01" },
@@ -532,7 +532,7 @@ describe("merged co-guardian care (one pool, owner-inherited settings)", () => {
 describe("access-code inheritance contract (what a caregiver's view reads from the guardian)", () => {
   it("profileForAccessCode returns the guardian's dose settings, thresholds, and shared contacts", async () => {
     const t = convexTest(schema, modules);
-    const guardian = await t.mutation(api.auth.register, { email: "g@example.com", passwordHash: "h-g" });
+    const guardian = await t.mutation(internal.testing.seedLegacyUser, { email: "g@example.com", passwordHash: "h-g" });
     await t.mutation(api.patientProfile.replace, {
       userId: guardian, passwordHash: "h-g",
       profile: {
@@ -621,53 +621,52 @@ describe("doctor code: a co-guardian may create one, never replace one", () => {
     return { t, patient, member };
   }
 
-  it("writes the code to the OWNER's row, so the whole circle inherits it", async () => {
+  it("writes a SERVER-minted code to the OWNER's row, so the whole circle inherits it", async () => {
     const { t, patient, member } = await linked();
+    // The legacy client `code` arg is accepted but ignored — the server mints its own.
     const res = await t.mutation(api.careCircle.createDoctorCodeAsMember, {
       userId: member,
       passwordHash: HASH_B,
       code: "ABC23456",
     });
     expect(res.created).toBe(true);
-    expect(res.code).toBe("ABC23456");
+    expect(res.code).not.toBe("ABC23456");
+    expect(res.code).toHaveLength(6);
 
     // The owner's row is the one every circle device reads.
     const ownerCtx = await t.query(api.careCircle.circleContext, { userId: patient, passwordHash: HASH_A });
     expect(ownerCtx?.isOwner).toBe(true);
     const memberCtx = await t.query(api.careCircle.circleContext, { userId: member, passwordHash: HASH_B });
     expect(memberCtx?.isOwner).toBe(false);
-    expect((memberCtx?.shared as { doctorCode?: string } | null)?.doctorCode).toBe("ABC23456");
+    expect((memberCtx?.shared as { doctorCode?: string } | null)?.doctorCode).toBe(res.code);
   });
 
   it("REFUSES to replace an existing code — rotation stays owner-only", async () => {
     const { t, patient, member } = await linked();
-    await t.mutation(api.careCircle.createDoctorCodeAsMember, { userId: member, passwordHash: HASH_B, code: "FIRST234" });
+    const first = await t.mutation(api.careCircle.createDoctorCodeAsMember, { userId: member, passwordHash: HASH_B });
     const second = await t.mutation(api.careCircle.createDoctorCodeAsMember, {
       userId: member,
       passwordHash: HASH_B,
-      code: "SECOND34",
     });
     expect(second.created).toBe(false);
-    expect(second.code).toBe("FIRST234"); // the original survives
+    expect(second.code).toBe(first.code); // the original survives
 
     const memberCtx = await t.query(api.careCircle.circleContext, { userId: member, passwordHash: HASH_B });
-    expect((memberCtx?.shared as { doctorCode?: string } | null)?.doctorCode).toBe("FIRST234");
+    expect((memberCtx?.shared as { doctorCode?: string } | null)?.doctorCode).toBe(first.code);
     void patient;
   });
 
-  it("rejects an owner calling it (owners write their own row) and a bad code shape", async () => {
+  it("rejects an owner calling it (owners write their own row)", async () => {
     const { t, patient, member } = await linked();
     await expect(
-      t.mutation(api.careCircle.createDoctorCodeAsMember, { userId: patient, passwordHash: HASH_A, code: "ABC23456" }),
+      t.mutation(api.careCircle.createDoctorCodeAsMember, { userId: patient, passwordHash: HASH_A }),
     ).rejects.toThrow();
-    await expect(
-      t.mutation(api.careCircle.createDoctorCodeAsMember, { userId: member, passwordHash: HASH_B, code: "no" }),
-    ).rejects.toThrow();
+    void member;
   });
 
   it("records in the owner's access log that a co-guardian minted it", async () => {
     const { t, patient, member } = await linked();
-    await t.mutation(api.careCircle.createDoctorCodeAsMember, { userId: member, passwordHash: HASH_B, code: "ABC23456" });
+    await t.mutation(api.careCircle.createDoctorCodeAsMember, { userId: member, passwordHash: HASH_B });
     const prof = await t.query(api.patientProfile.get, { userId: patient, passwordHash: HASH_A });
     const log = (prof?.accessLog ?? []) as { action: string; actor: string }[];
     expect(log.some((e) => e.action.includes("co-guardian") && e.actor === "caregiver")).toBe(true);

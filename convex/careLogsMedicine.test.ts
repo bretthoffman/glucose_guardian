@@ -1,14 +1,14 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
 const SECRET = "test-doctor-secret";
 afterEach(() => vi.unstubAllEnvs());
 
 async function setupOwner(t: ReturnType<typeof convexTest>) {
-  const owner = await t.mutation(api.auth.register, { email: "owner@example.com", passwordHash: "h-owner" });
+  const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "owner@example.com", passwordHash: "h-owner" });
   await t.mutation(api.patientProfile.replace, {
     userId: owner, passwordHash: "h-owner",
     profile: { childName: "Bella", parentName: "Mom", diabetesType: "type1", dateOfBirth: "2018-01-01" },

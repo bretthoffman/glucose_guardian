@@ -1164,7 +1164,11 @@ export const listLogs = query({
 
 // ─── clear-all (patient or active co-guardian) ───────────────────────────────────────────────
 
-/** Caller may clear a patient's logs when they are the patient or an active co-guardian. */
+/**
+ * Caller may clear a patient's logs when they are the patient, or an active co-guardian whose
+ * grant includes writing logs — the same `permissions.log` gate every other member write uses.
+ * Clearing is the most destructive log write there is, so a view-only member never qualifies.
+ */
 async function resolveClearAuth(
   ctx: MutationCtx,
   callerUserId: Id<"users">,
@@ -1177,7 +1181,7 @@ async function resolveClearAuth(
       q.eq("patientUserId", patientUserId).eq("memberUserId", callerUserId),
     )
     .first();
-  return !!link && link.status === "active";
+  return !!link && link.status === "active" && link.permissions.log;
 }
 
 export const clearFood = mutation({

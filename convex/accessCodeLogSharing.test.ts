@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
 
@@ -11,7 +11,7 @@ const FULL = { viewReadings: true, viewLogs: true, log: true, useCalculator: tru
 
 async function guardianWithChild() {
   const t = convexTest(schema, modules);
-  const g = await t.mutation(api.auth.register, { email: "mom@example.com", passwordHash: GH });
+  const g = await t.mutation(internal.testing.seedLegacyUser, { email: "mom@example.com", passwordHash: GH });
   await t.mutation(api.patientProfile.replace, {
     userId: g, passwordHash: GH,
     profile: { childName: "Bella", childLastName: "Ray", parentName: "Mom", accountRole: "parent", diabetesType: "type1", dateOfBirth: "2015-01-01" },
@@ -72,7 +72,7 @@ describe("access-code logging pools into the one shared circle bucket", () => {
 
   it("kid code ↔ email nurse account: each sees the other's logs; nurse credited by name", async () => {
     const { t, g } = await guardianWithChild();
-    const nurse = await t.mutation(api.auth.register, { email: "nurse@school.edu", passwordHash: NH });
+    const nurse = await t.mutation(internal.testing.seedLegacyUser, { email: "nurse@school.edu", passwordHash: NH });
     await t.mutation(api.patientProfile.replace, {
       userId: nurse, passwordHash: NH,
       profile: { childName: "Nurse Joy", accountRole: "caregiver", diabetesType: "type1", dateOfBirth: "" },

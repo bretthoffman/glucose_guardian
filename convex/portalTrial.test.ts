@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { formatPassCode, normalizePassCode } from "./portalTrial";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 async function setupOwner(t: ReturnType<typeof convexTest>) {
-  const owner = await t.mutation(api.auth.register, { email: "owner@example.com", passwordHash: "h-owner" });
+  const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "owner@example.com", passwordHash: "h-owner" });
   await t.mutation(api.patientProfile.replace, {
     userId: owner,
     passwordHash: "h-owner",

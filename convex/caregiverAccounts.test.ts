@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
 
@@ -11,18 +11,18 @@ const G2 = "hash-g2";
 
 async function setup() {
   const t = convexTest(schema, modules);
-  const nurse = await t.mutation(api.auth.register, { email: "nurse@school.edu", passwordHash: NURSE });
+  const nurse = await t.mutation(internal.testing.seedLegacyUser, { email: "nurse@school.edu", passwordHash: NURSE });
   await t.mutation(api.patientProfile.replace, {
     userId: nurse, passwordHash: NURSE,
     profile: { childName: "Nurse Joy", accountRole: "caregiver", organization: "Lincoln Elementary", diabetesType: "type1", dateOfBirth: "" },
   });
   // Two unrelated families, each with their own kid + an access code for the nurse.
-  const g1 = await t.mutation(api.auth.register, { email: "g1@example.com", passwordHash: G1 });
+  const g1 = await t.mutation(internal.testing.seedLegacyUser, { email: "g1@example.com", passwordHash: G1 });
   await t.mutation(api.patientProfile.replace, {
     userId: g1, passwordHash: G1,
     profile: { childName: "Claire", childLastName: "Smith", accountRole: "parent", diabetesType: "type1", dateOfBirth: "2009-01-01" },
   });
-  const g2 = await t.mutation(api.auth.register, { email: "g2@example.com", passwordHash: G2 });
+  const g2 = await t.mutation(internal.testing.seedLegacyUser, { email: "g2@example.com", passwordHash: G2 });
   await t.mutation(api.patientProfile.replace, {
     userId: g2, passwordHash: G2,
     profile: { childName: "Noah", accountRole: "parent", diabetesType: "type1", dateOfBirth: "2010-06-01" },

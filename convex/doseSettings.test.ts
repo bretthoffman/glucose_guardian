@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
 const HASH_A = "hash-a";
@@ -10,8 +10,8 @@ const BASE = { childName: "Bella", diabetesType: "type1" as const, dateOfBirth: 
 
 async function setup() {
   const t = convexTest(schema, modules);
-  const owner = await t.mutation(api.auth.register, { email: "owner@example.com", passwordHash: HASH_A });
-  const member = await t.mutation(api.auth.register, { email: "member@example.com", passwordHash: HASH_B });
+  const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "owner@example.com", passwordHash: HASH_A });
+  const member = await t.mutation(internal.testing.seedLegacyUser, { email: "member@example.com", passwordHash: HASH_B });
   // Onboarding's first write carries the dose settings — a row with none takes them from the payload.
   await t.mutation(api.patientProfile.replace, { userId: owner, passwordHash: HASH_A, profile: { ...BASE, carbRatio: 30, targetGlucose: 160, correctionFactor: 160 } });
   // The member's own row holds the old poisoned defaults.

@@ -20,6 +20,8 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import { legacyAuthArgs, requireUserCompat, userCompat } from "./identity";
+import { applyDoseSettings, type DoseFields } from "./doseSettings";
+import { mintUniqueShareCode } from "./shareCodes";
 import { doseSettingsByTime } from "./schema";
 import {
   FULL_CARE_PERMISSIONS,
@@ -803,6 +805,27 @@ export const updateSharedProfile = mutation({
       .withIndex("by_userId", (q) => q.eq("userId", anchor))
       .unique();
     if (!row) throw new ConvexError("The circle owner hasn't finished setting up their profile");
+
+    // Dose settings are server-owned (§9): they never ride a plain patch. Any dose field here
+    // (owner-only — members threw above) detours through the same validated + audited path as
+    // patientProfile.setDoseSettings, so no caller can change a ratio silently.
+    const DOSE_KEYS = ["carbRatio", "targetGlucose", "correctionFactor", "doseSettingsByTime"] as const;
+    if (DOSE_KEYS.some((k) => k in patch)) {
+      const after: DoseFields = {
+        carbRatio: "carbRatio" in patch ? (patch.carbRatio as number) : row.carbRatio,
+        targetGlucose: "targetGlucose" in patch ? (patch.targetGlucose as number) : row.targetGlucose,
+        correctionFactor: "correctionFactor" in patch ? (patch.correctionFactor as number) : row.correctionFactor,
+        doseSettingsByTime:
+          "doseSettingsByTime" in patch
+            ? (patch.doseSettingsByTime as DoseFields["doseSettingsByTime"])
+            : row.doseSettingsByTime,
+      };
+      for (const k of DOSE_KEYS) delete patch[k];
+      await applyDoseSettings(ctx, row, user._id, after, "shared-profile");
+    }
+    if (Object.keys(patch).length === 0) return;
+    // applyDoseSettings may have patched the row; re-read is unnecessary — the remaining keys
+    // don't overlap the dose fields it wrote.
     await ctx.db.patch(row._id, { ...patch, updatedAt: Date.now() });
   },
 });
@@ -822,13 +845,13 @@ export const updateSharedProfile = mutation({
  * throwing, so a racing second member simply converges on the winner's code.
  */
 export const createDoctorCodeAsMember = mutation({
-  args: { ...legacyAuthArgs, code: v.string() },
+  // `code` is accepted for old bundles but IGNORED: the server mints its own (unique, CSPRNG).
+  // Every client, old ones included, displays the returned code rather than what it sent.
+  args: { ...legacyAuthArgs, code: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const user = await requireUserCompat(ctx, args);
     const { anchor, isOwner } = await circleAnchorFor(ctx, user._id);
     if (isOwner) throw new ConvexError("Owners generate the doctor code on their own profile");
-    const code = args.code.trim().toUpperCase();
-    if (!/^[A-Z0-9]{6,10}$/.test(code)) throw new ConvexError("Invalid doctor code");
     const row = await ctx.db
       .query("patientProfiles")
       .withIndex("by_userId", (q) => q.eq("userId", anchor))
@@ -836,6 +859,7 @@ export const createDoctorCodeAsMember = mutation({
     if (!row) throw new ConvexError("The circle owner hasn't finished setting up their profile");
     // Create-only. An existing code is returned as-is; replacing it is owner-only.
     if (row.doctorCode) return { code: row.doctorCode, created: false };
+    const code = await mintUniqueShareCode(ctx, "doctor");
     const now = new Date().toISOString();
     const memberName = await displayNameFor(ctx, user._id);
     const entry = {

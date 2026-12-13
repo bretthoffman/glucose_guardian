@@ -5,9 +5,11 @@ import { api } from "./_generated/api";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
 
-/** A signed-in Clerk identity, as convex-test injects it into `ctx.auth.getUserIdentity()`. */
-const MOM = { subject: "clerk_mom", email: "mom@example.com" };
-const DAD = { subject: "clerk_dad", email: "dad@example.com" };
+/** A signed-in Clerk identity, as convex-test injects it into `ctx.auth.getUserIdentity()`.
+ *  emailVerified matters: attaching to a pre-Clerk row by email requires a VERIFIED email
+ *  (see ensureUser), which every real sign-in flow provides. */
+const MOM = { subject: "clerk_mom", email: "mom@example.com", emailVerified: true };
+const DAD = { subject: "clerk_dad", email: "dad@example.com", emailVerified: true };
 
 describe("Clerk identity path (the post-migration auth)", () => {
   it("provisions a users row from the Clerk identity and is idempotent", async () => {

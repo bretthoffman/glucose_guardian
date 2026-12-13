@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -18,7 +18,7 @@ describe("meal high heads-up", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(NOW));
     const t = convexTest(schema, modules);
-    const brian = await t.mutation(api.auth.register, { email: "brian@example.com", passwordHash: "h-b" });
+    const brian = await t.mutation(internal.testing.seedLegacyUser, { email: "brian@example.com", passwordHash: "h-b" });
     await t.mutation(api.patientProfile.replace, {
       userId: brian, passwordHash: "h-b",
       profile: { childName: "Bella", parentName: "Brian", diabetesType: "type1", dateOfBirth: "2018-01-01" },

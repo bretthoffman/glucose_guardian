@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
 
@@ -28,7 +28,7 @@ const VIEW = { viewReadings: true, viewLogs: true, log: true, useCalculator: fal
  */
 async function setup() {
   const t = convexTest(schema, modules);
-  const patient = await t.mutation(api.auth.register, { email: "mom@example.com", passwordHash: HASH });
+  const patient = await t.mutation(internal.testing.seedLegacyUser, { email: "mom@example.com", passwordHash: HASH });
   await t.mutation(api.patientProfile.replace, {
     userId: patient,
     passwordHash: HASH,
@@ -142,7 +142,7 @@ describe("doctor ↔ school nurse chat (Care Circle messaging)", () => {
 
   it("counts a nurse account using the code: tagging the nurse's own name also works", async () => {
     const { t, grandmaCode, doctor } = await setup();
-    const holly = await t.mutation(api.auth.register, { email: "holly@example.com", passwordHash: "hh" });
+    const holly = await t.mutation(internal.testing.seedLegacyUser, { email: "holly@example.com", passwordHash: "hh" });
     await t.mutation(api.patientProfile.replace, {
       userId: holly,
       passwordHash: "hh",

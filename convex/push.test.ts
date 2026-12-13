@@ -9,8 +9,8 @@ const HASH_B = "hash-b";
 
 async function setup() {
   const t = convexTest(schema, modules);
-  const patient = await t.mutation(api.auth.register, { email: "mom@example.com", passwordHash: HASH_A });
-  const member = await t.mutation(api.auth.register, { email: "dad@example.com", passwordHash: HASH_B });
+  const patient = await t.mutation(internal.testing.seedLegacyUser, { email: "mom@example.com", passwordHash: HASH_A });
+  const member = await t.mutation(internal.testing.seedLegacyUser, { email: "dad@example.com", passwordHash: HASH_B });
   await t.mutation(api.patientProfile.replace, {
     userId: patient, passwordHash: HASH_A,
     profile: { childName: "Bella", parentName: "Mom", diabetesType: "type1", dateOfBirth: "2014-01-01" },
@@ -238,8 +238,8 @@ describe("glucose alert evaluation (server-side, app closed)", () => {
 describe("per-device alert settings can't be changed by someone else's credentials", () => {
   it("rejects a setPrefs call whose credentials don't own the device row", async () => {
     const t = convexTest(schema, modules);
-    const owner = await t.mutation(api.auth.register, { email: "own@example.com", passwordHash: "h1" });
-    const other = await t.mutation(api.auth.register, { email: "oth@example.com", passwordHash: "h2" });
+    const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "own@example.com", passwordHash: "h1" });
+    const other = await t.mutation(internal.testing.seedLegacyUser, { email: "oth@example.com", passwordHash: "h2" });
 
     await t.mutation(api.push.registerToken, {
       userId: owner, passwordHash: "h1", token: "ExponentPushToken[dev1]", platform: "ios",
@@ -261,7 +261,7 @@ describe("per-device alert settings can't be changed by someone else's credentia
 
   it("still allows the real owner through", async () => {
     const t = convexTest(schema, modules);
-    const owner = await t.mutation(api.auth.register, { email: "own2@example.com", passwordHash: "h3" });
+    const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "own2@example.com", passwordHash: "h3" });
     await t.mutation(api.push.registerToken, {
       userId: owner, passwordHash: "h3", token: "ExponentPushToken[dev2]", platform: "ios",
     });

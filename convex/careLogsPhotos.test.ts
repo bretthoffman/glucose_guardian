@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { copyBucketLogs } from "./careLogs";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
@@ -24,7 +24,7 @@ type T = ReturnType<typeof convexTest>;
 
 /** A patient account (legacy password auth) whose doctor code is CODE. */
 async function seedOwner(t: T, email = "owner@example.com", doctorCode = CODE) {
-  const owner = await t.mutation(api.auth.register, { email, passwordHash: PW });
+  const owner = await t.mutation(internal.testing.seedLegacyUser, { email, passwordHash: PW });
   await t.mutation(api.patientProfile.replace, {
     userId: owner,
     passwordHash: PW,
@@ -155,7 +155,7 @@ describe("meal photos: upload + attach", () => {
     const t = convexTest(schema, modules);
     const owner = await seedOwner(t);
     await logMeal(t, owner, "f1");
-    const stranger = await t.mutation(api.auth.register, { email: "x@example.com", passwordHash: "h-x" });
+    const stranger = await t.mutation(internal.testing.seedLegacyUser, { email: "x@example.com", passwordHash: "h-x" });
     await expect(
       t.mutation(api.careLogs.generateFoodPhotoUploadUrl, { userId: stranger, passwordHash: "h-x", patientUserId: owner }),
     ).rejects.toThrow(/Not allowed/);

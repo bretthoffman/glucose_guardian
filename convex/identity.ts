@@ -145,6 +145,18 @@ export const ensureUser = mutation({
         .withIndex("by_email", (q) => q.eq("email", email))
         .first();
       if (byEmail && !byEmail.clerkId) {
+        /**
+         * Attaching claims a pre-Clerk account — its logs, circle, codes and CGM credentials.
+         * That must never happen off an UNVERIFIED email, or signing up with someone else's
+         * address takes over their account (pre-registration account takeover). Every real flow
+         * arrives verified (the app's email/password sign-up collects a code first; Google is
+         * verified by Google), so this throw is unreachable except under attack or
+         * misconfiguration. Falling through to a fresh row instead would fork the email into
+         * two accounts; rejecting is honest.
+         */
+        if (identity.emailVerified !== true) {
+          throw new ConvexError("Verify your email address, then try again.");
+        }
         await ctx.db.patch(byEmail._id, { clerkId: identity.subject, updatedAt: now });
         return { userId: byEmail._id, email: byEmail.email };
       }

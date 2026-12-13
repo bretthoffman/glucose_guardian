@@ -11,12 +11,12 @@ const perms = { viewReadings: true, viewLogs: true, log: true, useCalculator: fa
 const DAY = 24 * 3_600_000;
 
 async function setup(t: ReturnType<typeof convexTest>) {
-  const brian = await t.mutation(api.auth.register, { email: "brian@example.com", passwordHash: "h-b" });
+  const brian = await t.mutation(internal.testing.seedLegacyUser, { email: "brian@example.com", passwordHash: "h-b" });
   await t.mutation(api.patientProfile.replace, {
     userId: brian, passwordHash: "h-b",
     profile: { childName: "Bella", parentName: "Brian", diabetesType: "type1", dateOfBirth: "2018-01-01" },
   });
-  const wife = await t.mutation(api.auth.register, { email: "wife@example.com", passwordHash: "h-w" });
+  const wife = await t.mutation(internal.testing.seedLegacyUser, { email: "wife@example.com", passwordHash: "h-w" });
   await t.run(async (ctx) => {
     const now = Date.now();
     await ctx.db.insert("careLinks", {

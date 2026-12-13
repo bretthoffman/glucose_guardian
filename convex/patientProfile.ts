@@ -98,9 +98,10 @@ export const getByCaregiverCode = query({
       childModeEnabled: row.childModeEnabled,
       caregiverCode: row.caregiverCode,
       caregiverCodeIssuedAt: row.caregiverCodeIssuedAt,
-      doctorCode: row.doctorCode,
-      doctorCodeIssuedAt: row.doctorCodeIssuedAt,
-      accessLog: row.accessLog,
+      // Deliberately ABSENT: doctorCode / doctorCodeIssuedAt (the doctor code is a dose-editing
+      // bearer credential — a view code must never escalate to it) and accessLog (the family's
+      // access history is owner business). Old bundles treat the missing doctorCode exactly like
+      // "no doctor linked", which is the behavior we want on caregiver devices.
       carbRatio: row.carbRatio,
       targetGlucose: row.targetGlucose,
       correctionFactor: row.correctionFactor,
@@ -122,43 +123,8 @@ export const getByCaregiverCode = query({
  *   - `get` resolves a linked co-guardian's dose settings from the circle OWNER's row, so a member
  *     can never be shown (or dose from) the stale values on their own row.
  */
-type DoseFields = {
-  carbRatio?: number;
-  targetGlucose?: number;
-  correctionFactor?: number;
-  doseSettingsByTime?: Doc<"patientProfiles">["doseSettingsByTime"];
-};
-
-function doseOf(row: DoseFields | null | undefined): DoseFields {
-  return {
-    carbRatio: row?.carbRatio,
-    targetGlucose: row?.targetGlucose,
-    correctionFactor: row?.correctionFactor,
-    doseSettingsByTime: row?.doseSettingsByTime,
-  };
-}
-
-function hasAnyDose(d: DoseFields): boolean {
-  return d.carbRatio !== undefined || d.targetGlucose !== undefined || d.correctionFactor !== undefined || d.doseSettingsByTime !== undefined;
-}
-
-function sameDose(a: DoseFields, b: DoseFields): boolean {
-  return (
-    a.carbRatio === b.carbRatio &&
-    a.targetGlucose === b.targetGlucose &&
-    a.correctionFactor === b.correctionFactor &&
-    JSON.stringify(a.doseSettingsByTime ?? null) === JSON.stringify(b.doseSettingsByTime ?? null)
-  );
-}
-
-function auditValues(d: DoseFields) {
-  return {
-    ...(d.carbRatio !== undefined ? { carbRatio: d.carbRatio } : {}),
-    ...(d.targetGlucose !== undefined ? { targetGlucose: d.targetGlucose } : {}),
-    ...(d.correctionFactor !== undefined ? { correctionFactor: d.correctionFactor } : {}),
-    hasTimeOverrides: d.doseSettingsByTime != null && Object.keys(d.doseSettingsByTime).length > 0,
-  };
-}
+import { applyDoseSettings, auditValues, doseOf, hasAnyDose, sameDose, type DoseFields } from "./doseSettings";
+import { mintUniqueShareCode } from "./shareCodes";
 
 export const get = query({
   args: {
@@ -315,7 +281,6 @@ export const replace = mutation({
   },
 });
 
-const inRange = (n: number, lo: number, hi: number) => Number.isFinite(n) && n >= lo && n <= hi;
 
 /**
  * THE way to change dose settings. Explicit, validated, and audited: every change records who made
@@ -339,9 +304,6 @@ export const setDoseSettings = mutation({
   },
   handler: async (ctx, args) => {
     const user = await requireUserCompat(ctx, args);
-    if (!inRange(args.carbRatio, 1, 500) || !inRange(args.targetGlucose, 60, 300) || !inRange(args.correctionFactor, 1, 1000)) {
-      throw new ConvexError("Dose settings are out of range.");
-    }
     const { isOwner } = await circleAnchorFor(ctx, user._id);
     if (!isOwner) throw new ConvexError("Dose settings are inherited from the circle owner.");
     const existing = await ctx.db
@@ -349,7 +311,6 @@ export const setDoseSettings = mutation({
       .withIndex("by_userId", (q) => q.eq("userId", user._id))
       .unique();
     if (!existing) throw new ConvexError("No profile to attach dose settings to.");
-    const before = doseOf(existing);
     const after: DoseFields = {
       carbRatio: args.carbRatio,
       targetGlucose: args.targetGlucose,
@@ -357,37 +318,69 @@ export const setDoseSettings = mutation({
       doseSettingsByTime:
         args.doseSettingsByTime === undefined ? existing.doseSettingsByTime : args.doseSettingsByTime === null ? undefined : args.doseSettingsByTime,
     };
-    if (sameDose(before, after)) return { changed: false };
-    const now = Date.now();
-    const source = args.source.slice(0, 40);
-    const fmt = (d: DoseFields) => `CR ${d.carbRatio ?? "—"} · Target ${d.targetGlucose ?? "—"} · ISF ${d.correctionFactor ?? "—"}`;
+    return await applyDoseSettings(ctx, existing, user._id, after, args.source, args.appVersion);
+  },
+});
+
+// ─── server-minted share codes ───────────────────────────────────────────────────────────────
+
+/** Rotate (or first-issue) the owner's 6-char caregiver view code. Server-minted and unique. */
+export const issueCaregiverCode = mutation({
+  args: { ...legacyAuthArgs },
+  handler: async (ctx, args) => {
+    const user = await requireUserCompat(ctx, args);
+    const { isOwner } = await circleAnchorFor(ctx, user._id);
+    if (!isOwner) throw new ConvexError("Only the circle owner can change share codes.");
+    const row = await ctx.db
+      .query("patientProfiles")
+      .withIndex("by_userId", (q) => q.eq("userId", user._id))
+      .unique();
+    if (!row) throw new ConvexError("No profile to attach a code to.");
+    const code = await mintUniqueShareCode(ctx, "caregiver");
+    const issuedAt = new Date().toISOString();
     const entry = {
-      id: `dose-${now}`,
-      timestamp: new Date(now).toISOString(),
-      action: `Dose settings changed (${source}): ${fmt(before)} → ${fmt(after)}`,
-      actor: (source.startsWith("doctor") || source === "treatment-proposal" ? "doctor" : "owner") as "owner" | "doctor",
+      id: `log_${Date.now()}`,
+      timestamp: issuedAt,
+      action: "Caregiver code generated",
+      actor: "owner" as const,
     };
-    await ctx.db.patch(existing._id, {
-      carbRatio: after.carbRatio,
-      targetGlucose: after.targetGlucose,
-      correctionFactor: after.correctionFactor,
-      doseSettingsByTime: after.doseSettingsByTime,
-      doseSettingsUpdatedAt: now,
-      doseSettingsUpdatedBy: source,
-      accessLog: [...(existing.accessLog ?? []), entry].slice(-50),
-      updatedAt: now,
+    await ctx.db.patch(row._id, {
+      caregiverCode: code,
+      caregiverCodeIssuedAt: issuedAt,
+      accessLog: [...(row.accessLog ?? []), entry].slice(-50),
+      updatedAt: Date.now(),
     });
-    await ctx.db.insert("doseSettingsAudit", {
-      patientUserId: user._id,
-      actorUserId: user._id,
-      kind: "changed",
-      source,
-      before: auditValues(before),
-      after: auditValues(after),
-      appVersion: args.appVersion?.slice(0, 60),
-      at: now,
+    return { code, issuedAt };
+  },
+});
+
+/** Rotate (or first-issue) the owner's 6-char doctor code. Server-minted and unique. */
+export const issueDoctorCode = mutation({
+  args: { ...legacyAuthArgs },
+  handler: async (ctx, args) => {
+    const user = await requireUserCompat(ctx, args);
+    const { isOwner } = await circleAnchorFor(ctx, user._id);
+    if (!isOwner) throw new ConvexError("Only the circle owner can change share codes.");
+    const row = await ctx.db
+      .query("patientProfiles")
+      .withIndex("by_userId", (q) => q.eq("userId", user._id))
+      .unique();
+    if (!row) throw new ConvexError("No profile to attach a code to.");
+    const code = await mintUniqueShareCode(ctx, "doctor");
+    const issuedAt = new Date().toISOString();
+    const entry = {
+      id: `log_${Date.now()}`,
+      timestamp: issuedAt,
+      action: "Doctor code generated",
+      actor: "owner" as const,
+    };
+    await ctx.db.patch(row._id, {
+      doctorCode: code,
+      doctorCodeIssuedAt: issuedAt,
+      accessLog: [...(row.accessLog ?? []), entry].slice(-50),
+      updatedAt: Date.now(),
     });
-    return { changed: true };
+    return { code, issuedAt };
   },
 });
 

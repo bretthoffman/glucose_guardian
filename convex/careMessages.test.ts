@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
 
@@ -11,8 +11,8 @@ const HASH_B = "hash-b";
 /** Owner "Mom" caring for child "Bella"; a second account "Dad" available to link as co-guardian. */
 async function setup() {
   const t = convexTest(schema, modules);
-  const patient = await t.mutation(api.auth.register, { email: "mom@example.com", passwordHash: HASH_A });
-  const member = await t.mutation(api.auth.register, { email: "dad@example.com", passwordHash: HASH_B });
+  const patient = await t.mutation(internal.testing.seedLegacyUser, { email: "mom@example.com", passwordHash: HASH_A });
+  const member = await t.mutation(internal.testing.seedLegacyUser, { email: "dad@example.com", passwordHash: HASH_B });
   await t.mutation(api.patientProfile.replace, {
     userId: patient,
     passwordHash: HASH_A,
@@ -177,7 +177,7 @@ describe("careMessages: co-guardian ↔ co-guardian", () => {
 
   it("fans out to every member when a third guardian joins", async () => {
     const { t, patient, member } = await setup();
-    const third = await t.mutation(api.auth.register, { email: "gran@example.com", passwordHash: "hash-c" });
+    const third = await t.mutation(internal.testing.seedLegacyUser, { email: "gran@example.com", passwordHash: "hash-c" });
     await t.mutation(api.patientProfile.replace, {
       userId: third, passwordHash: "hash-c",
       profile: { childName: "Gran", parentName: "Gran", diabetesType: "type1", dateOfBirth: "1960-01-01" },

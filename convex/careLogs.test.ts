@@ -1,13 +1,13 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
 describe("via-code log attribution is taken from the VERIFIED caller", () => {
   it("credits the authenticated account, not the id the client asked to credit", async () => {
     const t = convexTest(schema, modules);
-    const owner = await t.mutation(api.auth.register, { email: "owner@example.com", passwordHash: "h-owner" });
+    const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "owner@example.com", passwordHash: "h-owner" });
     await t.mutation(api.patientProfile.replace, {
       userId: owner, passwordHash: "h-owner",
       profile: { childName: "Bella", parentName: "Mom", diabetesType: "type1", dateOfBirth: "2014-01-01" },
@@ -38,7 +38,7 @@ describe("via-code log attribution is taken from the VERIFIED caller", () => {
 
   it("an accountless code session still falls back to the code's own label", async () => {
     const t = convexTest(schema, modules);
-    const owner = await t.mutation(api.auth.register, { email: "o2@example.com", passwordHash: "h2" });
+    const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "o2@example.com", passwordHash: "h2" });
     await t.mutation(api.patientProfile.replace, {
       userId: owner, passwordHash: "h2",
       profile: { childName: "Bella", parentName: "Mom", diabetesType: "type1", dateOfBirth: "2014-01-01" },
@@ -61,7 +61,7 @@ describe("via-code log attribution is taken from the VERIFIED caller", () => {
 describe("access-code readings do NOT depend on the guardian being signed in", () => {
   it("returns the patient's readings to a code holder with no authenticated identity at all", async () => {
     const t = convexTest(schema, modules);
-    const owner = await t.mutation(api.auth.register, { email: "g@example.com", passwordHash: "hg" });
+    const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "g@example.com", passwordHash: "hg" });
     await t.mutation(api.patientProfile.replace, {
       userId: owner, passwordHash: "hg",
       profile: { childName: "Bella", parentName: "Mom", diabetesType: "type1", dateOfBirth: "2014-01-01" },
@@ -94,7 +94,7 @@ describe("access-code readings do NOT depend on the guardian being signed in", (
 describe("patientProfile.replace never destroys server-generated fields", () => {
   it("keeps the caregiver code, doctor code and access log when a partial profile is saved", async () => {
     const t = convexTest(schema, modules);
-    const userId = await t.mutation(api.auth.register, { email: "p@example.com", passwordHash: "hp" });
+    const userId = await t.mutation(internal.testing.seedLegacyUser, { email: "p@example.com", passwordHash: "hp" });
 
     // Full profile, as a settled account would have it.
     await t.mutation(api.patientProfile.replace, {
@@ -124,7 +124,7 @@ describe("patientProfile.replace never destroys server-generated fields", () => 
 
   it("still lets a user CLEAR an editable doctor field", async () => {
     const t = convexTest(schema, modules);
-    const userId = await t.mutation(api.auth.register, { email: "p2@example.com", passwordHash: "hp2" });
+    const userId = await t.mutation(internal.testing.seedLegacyUser, { email: "p2@example.com", passwordHash: "hp2" });
     const base = { childName: "Bella", parentName: "Mom", diabetesType: "type1" as const, dateOfBirth: "2014-01-01" };
     await t.mutation(api.patientProfile.replace, {
       userId, passwordHash: "hp2", profile: { ...base, doctorName: "Dr. Who", doctorPhone: "555-0100" },
@@ -141,7 +141,7 @@ describe("patientProfile.replace never destroys server-generated fields", () => 
 describe("access-code log attribution records WHICH code wrote the entry", () => {
   it("stamps authorCode so the writing device can recognise its own entry", async () => {
     const t = convexTest(schema, modules);
-    const owner = await t.mutation(api.auth.register, { email: "o@ac.com", passwordHash: "ho" });
+    const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "o@ac.com", passwordHash: "ho" });
     await t.mutation(api.patientProfile.replace, {
       userId: owner, passwordHash: "ho",
       profile: { childName: "Bella", parentName: "Mom", diabetesType: "type1", dateOfBirth: "2014-01-01" },
@@ -169,7 +169,7 @@ describe("access-code log attribution records WHICH code wrote the entry", () =>
 
   it("does not stamp a code when a signed-in account logs through one", async () => {
     const t = convexTest(schema, modules);
-    const owner = await t.mutation(api.auth.register, { email: "o2@ac.com", passwordHash: "h2" });
+    const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "o2@ac.com", passwordHash: "h2" });
     await t.mutation(api.patientProfile.replace, {
       userId: owner, passwordHash: "h2",
       profile: { childName: "Bella", parentName: "Mom", diabetesType: "type1", dateOfBirth: "2014-01-01" },
@@ -195,7 +195,7 @@ describe("access-code log attribution records WHICH code wrote the entry", () =>
 
 describe("attribution across every identity type", () => {
   async function owner(t: any, email: string, hash: string) {
-    const id = await t.mutation(api.auth.register, { email, passwordHash: hash });
+    const id = await t.mutation(internal.testing.seedLegacyUser, { email, passwordHash: hash });
     await t.mutation(api.patientProfile.replace, {
       userId: id, passwordHash: hash,
       profile: { childName: "Bella", parentName: "Mom", diabetesType: "type1", dateOfBirth: "2014-01-01" },
@@ -227,7 +227,7 @@ describe("attribution across every identity type", () => {
   it("CO-GUARDIAN: credited to their own account, so each guardian sees the other by name", async () => {
     const t = convexTest(schema, modules);
     const o = await owner(t, "cg-o@x.com", "ho");
-    const member = await t.mutation(api.auth.register, { email: "cg-m@x.com", passwordHash: "hm" });
+    const member = await t.mutation(internal.testing.seedLegacyUser, { email: "cg-m@x.com", passwordHash: "hm" });
     await t.mutation(api.patientProfile.replace, {
       userId: member, passwordHash: "hm",
       profile: { childName: "Bella", parentName: "Dad", diabetesType: "type1", dateOfBirth: "2014-01-01" },
@@ -286,7 +286,7 @@ describe("attribution across every identity type", () => {
 describe("renaming an access code updates bylines it already wrote", () => {
   it("re-derives the byline from the code's CURRENT label", async () => {
     const t = convexTest(schema, modules);
-    const owner = await t.mutation(api.auth.register, { email: "rn@x.com", passwordHash: "hr" });
+    const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "rn@x.com", passwordHash: "hr" });
     await t.mutation(api.patientProfile.replace, {
       userId: owner, passwordHash: "hr",
       profile: { childName: "Bella", parentName: "Mom", diabetesType: "type1", dateOfBirth: "2014-01-01" },
@@ -318,7 +318,7 @@ describe("renaming an access code updates bylines it already wrote", () => {
 
   it("keeps the stored snapshot once a code is retired, so history keeps an author", async () => {
     const t = convexTest(schema, modules);
-    const owner = await t.mutation(api.auth.register, { email: "rt@x.com", passwordHash: "ht" });
+    const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "rt@x.com", passwordHash: "ht" });
     await t.mutation(api.patientProfile.replace, {
       userId: owner, passwordHash: "ht",
       profile: { childName: "Bella", parentName: "Mom", diabetesType: "type1", dateOfBirth: "2014-01-01" },

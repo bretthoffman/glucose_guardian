@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { chatPreview } from "./assistantChat";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
@@ -11,8 +11,8 @@ const chat = (api as any).assistantChat;
 const msg = (id: string, role: "user" | "assistant", text: string, at: number) => ({ id, role, text, at });
 
 async function setup(t: ReturnType<typeof convexTest>) {
-  const brian = await t.mutation(api.auth.register, { email: "brian@example.com", passwordHash: "h-b" });
-  const wife = await t.mutation(api.auth.register, { email: "wife@example.com", passwordHash: "h-w" });
+  const brian = await t.mutation(internal.testing.seedLegacyUser, { email: "brian@example.com", passwordHash: "h-b" });
+  const wife = await t.mutation(internal.testing.seedLegacyUser, { email: "wife@example.com", passwordHash: "h-w" });
   await t.run(async (ctx) => {
     const now = Date.now();
     await ctx.db.insert("careAccessCodes", {

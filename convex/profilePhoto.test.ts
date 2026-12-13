@@ -1,7 +1,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { isValidSharedPhoto, shareablePhoto } from "./profilePhoto";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
@@ -13,17 +13,17 @@ const PHOTO_2 = "data:image/jpeg;base64," + "B".repeat(2000);
 const perms = { viewReadings: true, viewLogs: true, log: true, useCalculator: true, chat: true };
 
 async function setup(t: ReturnType<typeof convexTest>) {
-  const owner = await t.mutation(api.auth.register, { email: "owner@example.com", passwordHash: "h-owner" });
+  const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "owner@example.com", passwordHash: "h-owner" });
   await t.mutation(api.patientProfile.replace, {
     userId: owner, passwordHash: "h-owner",
     profile: { childName: "Bella", parentName: "Mom", diabetesType: "type1", dateOfBirth: "2022-01-01", profilePhotoUri: "file:///var/mobile/abc/profile.jpg" },
   });
-  const dad = await t.mutation(api.auth.register, { email: "dad@example.com", passwordHash: "h-dad" });
+  const dad = await t.mutation(internal.testing.seedLegacyUser, { email: "dad@example.com", passwordHash: "h-dad" });
   await t.mutation(api.patientProfile.replace, {
     userId: dad, passwordHash: "h-dad",
     profile: { childName: "", parentName: "Dad", diabetesType: "type1", dateOfBirth: "" },
   });
-  const outsider = await t.mutation(api.auth.register, { email: "out@example.com", passwordHash: "h-out" });
+  const outsider = await t.mutation(internal.testing.seedLegacyUser, { email: "out@example.com", passwordHash: "h-out" });
   await t.run(async (ctx) => {
     const now = Date.now();
     await ctx.db.insert("careLinks", {

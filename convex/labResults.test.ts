@@ -1,14 +1,14 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "./schema";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 const modules = import.meta.glob("./**/!(*.test).*s");
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const labs = (api as any).labResults;
 
 async function setupOwner(t: ReturnType<typeof convexTest>) {
-  const owner = await t.mutation(api.auth.register, { email: "owner@example.com", passwordHash: "h-owner" });
+  const owner = await t.mutation(internal.testing.seedLegacyUser, { email: "owner@example.com", passwordHash: "h-owner" });
   await t.mutation(api.patientProfile.replace, {
     userId: owner, passwordHash: "h-owner",
     profile: { childName: "Bella", parentName: "Mom", diabetesType: "type1", dateOfBirth: "2022-01-01" },
@@ -58,7 +58,7 @@ describe("lab results", () => {
   it("someone outside the circle can't read or write", async () => {
     const t = convexTest(schema, modules);
     await setupOwner(t);
-    const stranger = await t.mutation(api.auth.register, { email: "x@example.com", passwordHash: "h-x" });
+    const stranger = await t.mutation(internal.testing.seedLegacyUser, { email: "x@example.com", passwordHash: "h-x" });
     const sAuth = { userId: stranger, passwordHash: "h-x" };
     // A stranger's own (empty) bucket, never the owner's.
     expect(await t.query(labs.list, sAuth)).toEqual([]);
