@@ -77,18 +77,23 @@ export async function userCompat(
 
   if (args.userId && args.passwordHash) {
     const user = await ctx.db.get(args.userId);
+    /**
+     * RETIRED IN PRODUCTION (Phase 7 follow-up). The legacy pair authenticates a row only
+     * when ALL hold: the row is NOT Clerk-attached, it still stores a hash, and the hash
+     * matches. In prod none can: 18/18 rows are Clerk-attached, zero store a hash, and no
+     * code path writes `users.passwordHash` any more (register is retired; ensureUser
+     * creates hash-less rows) — so this arm is unreachable there by construction, and a
+     * Clerk-attached account can NEVER be taken over via a leaked/cracked legacy hash.
+     * It still works for the suite's seeded pre-Clerk fixtures, which is the point of
+     * keeping the shape until the test harness moves to withIdentity everywhere.
+     */
     if (
       user &&
+      !user.clerkId &&
       typeof user.passwordHash === "string" &&
       user.passwordHash.length > 0 &&
       constantTimeEqual(user.passwordHash, args.passwordHash)
     ) {
-      // Sunset telemetry: how recently anything still authenticates this way (≤1 write/day/user;
-      // only in mutations — query ctx can't write).
-      const DAY = 24 * 60 * 60 * 1000;
-      if ("patch" in ctx.db && (user.lastLegacyAuthAt ?? 0) < Date.now() - DAY) {
-        await ctx.db.patch(user._id, { lastLegacyAuthAt: Date.now() });
-      }
       return user;
     }
   }

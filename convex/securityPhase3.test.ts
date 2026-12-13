@@ -169,15 +169,40 @@ describe("C2: the legacy auth trio", () => {
     ).rejects.toThrow(/update Glucose Guardian/);
   });
 
-  it("getUser answers existence to everyone but email only to the credential holder", async () => {
+  it("getUser answers existence only — never an email, to anyone", async () => {
     const t = convexTest(schema, modules);
     const owner = await seedOwner(t);
-    const anon = (await t.query(api.auth.getUser, { userId: owner })) as Record<string, unknown>;
-    expect(anon).toEqual({ exists: true });
-    const authed = (await t.query(api.auth.getUser, { userId: owner, passwordHash: "hash-own" })) as Record<string, unknown>;
-    expect(authed).toEqual({ email: "own@x.com" });
-    const wrong = (await t.query(api.auth.getUser, { userId: owner, passwordHash: "nope" })) as Record<string, unknown>;
-    expect(wrong).toEqual({ exists: true });
+    for (const args of [
+      { userId: owner },
+      { userId: owner, passwordHash: "hash-own" }, // even the correct legacy credential
+      { userId: owner, passwordHash: "nope" },
+    ]) {
+      const r = (await t.query(api.auth.getUser, args)) as Record<string, unknown>;
+      expect(r).toEqual({ exists: true });
+    }
+  });
+
+  it("login is retired: always null, even for a would-be-correct pair", async () => {
+    const t = convexTest(schema, modules);
+    await seedOwner(t); // own@x.com / hash-own
+    expect(await t.query(api.auth.login, { email: "own@x.com", passwordHash: "hash-own" })).toBeNull();
+    expect(await t.query(api.auth.login, { email: "nobody@x.com", passwordHash: "x" })).toBeNull();
+  });
+
+  it("a Clerk-attached account can never be authenticated by the legacy pair", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await t.run(async (ctx) => {
+      const now = Date.now();
+      return await ctx.db.insert("users", {
+        email: "upgraded@x.com",
+        passwordHash: "old-hash", // hypothetical leftover hash on an upgraded account
+        clerkId: "clerk_upgraded",
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+    // userCompat-gated read with the correct pair → treated as unauthenticated.
+    expect(await t.query(api.patientProfile.get, { userId, passwordHash: "old-hash" })).toBeNull();
   });
 });
 
