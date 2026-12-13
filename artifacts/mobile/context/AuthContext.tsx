@@ -1,4 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as FileSystem from "expo-file-system/legacy";
+import { purgeAccountResidue } from "@/utils/privacySweep";
+import { SECURE_ACCOUNT_KEY, SECURE_CAREGIVER_CODE_KEY, secureGetWithMigration, secureRemoveBoth, secureSetAndClearLegacy } from "@/utils/secureKV";
 import { useQuery } from "convex/react";
 import { useAuth as useClerkAuth, useSSO, useSignIn, useSignUp, useUser } from "@clerk/clerk-expo";
 import * as Linking from "expo-linking";
@@ -303,6 +306,15 @@ export interface CGMConnection {
   outsideUS?: boolean;
   libreApiBase?: string;
   connectedAt?: string;
+}
+
+
+/** Persisted copy of a CGM connection: NEVER the live Dexcom session / Libre token.
+ *  Nothing on-device reads them back (readings come from Convex), so storing them in
+ *  cleartext AsyncStorage was pure vestigial risk. In-memory shape is unchanged. */
+function persistableCgm(conn: CGMConnection): Omit<CGMConnection, "sessionId" | "token"> {
+  const { sessionId: _s, token: _t, ...rest } = conn;
+  return rest;
 }
 
 export interface FoodLogEntry {
@@ -1037,7 +1049,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const commitCGMConnection = useCallback(async (conn: CGMConnection) => {
     setCGMConnectionState(conn);
     try {
-      await AsyncStorage.setItem(CGM_KEY, JSON.stringify(conn));
+      await AsyncStorage.setItem(CGM_KEY, JSON.stringify(persistableCgm(conn)));
     } catch {
       /* ignore */
     }
@@ -1076,13 +1088,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         parsed = JSON.parse(raw);
       } catch {
-        await AsyncStorage.removeItem(CAREGIVER_CODE_KEY);
+        await secureRemoveBoth(SECURE_CAREGIVER_CODE_KEY, CAREGIVER_CODE_KEY);
         return;
       }
       const code = normalizeCaregiverInputCode(parsed.code ?? "");
       const kind = parsed.kind === "access" ? "access" : parsed.kind === "legacy" ? "legacy" : null;
       if (!code || !kind) {
-        await AsyncStorage.removeItem(CAREGIVER_CODE_KEY);
+        await secureRemoveBoth(SECURE_CAREGIVER_CODE_KEY, CAREGIVER_CODE_KEY);
         return;
       }
 
@@ -1102,6 +1114,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setCaregiverCodeKind(null);
         setAccessCodeRole(null);
         setAccessCodePermissions(null);
+        await secureRemoveBoth(SECURE_CAREGIVER_CODE_KEY, CAREGIVER_CODE_KEY);
         await AsyncStorage.multiRemove([
           CAREGIVER_CODE_KEY,
           PROFILE_KEY,
@@ -1196,7 +1209,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setAccessCodePermissions(resolved.permissions);
             setCaregiverSession(true);
             if (readingsOff) setAccessLock({ reason: "readings_off" });
-            await AsyncStorage.setItem(
+            await secureSetAndClearLegacy(
+              SECURE_CAREGIVER_CODE_KEY,
               CAREGIVER_CODE_KEY,
               JSON.stringify({ code, kind: "access", role: resolved.kind, permissions: resolved.permissions }),
             );
@@ -1281,11 +1295,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           AsyncStorage.getItem(FINGER_STICK_LOG_KEY),
           AsyncStorage.getItem(EMERGENCY_CONTACTS_KEY),
           AsyncStorage.getItem(ALERT_PREFS_KEY),
-          AsyncStorage.getItem(ACCOUNT_KEY),
+          secureGetWithMigration(SECURE_ACCOUNT_KEY, ACCOUNT_KEY),
           AsyncStorage.getItem(SESSION_KEY),
           AsyncStorage.getItem(DOCTOR_MESSAGES_KEY),
           AsyncStorage.getItem(THERAPY_PROPOSAL_KEY),
-          AsyncStorage.getItem(CAREGIVER_CODE_KEY),
+          secureGetWithMigration(SECURE_CAREGIVER_CODE_KEY, CAREGIVER_CODE_KEY),
           AsyncStorage.getItem(CARE_MEMBERSHIPS_KEY),
           AsyncStorage.getItem(CIRCLE_SHARED_KEY),
           AsyncStorage.getItem(FAVORITE_FOODS_STORAGE_KEY),
@@ -1360,7 +1374,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           try {
             acc = JSON.parse(storedAccount) as UserAccount;
           } catch {
-            await AsyncStorage.multiRemove([ACCOUNT_KEY, SESSION_KEY]);
+            await secureRemoveBoth(SECURE_ACCOUNT_KEY, ACCOUNT_KEY);
+            await AsyncStorage.removeItem(SESSION_KEY);
             return;
           }
           if (cancelled) return;
@@ -1438,7 +1453,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   if (remoteCgm) {
                     const cgm = remoteCgm as CGMConnection;
                     setCGMConnectionState(cgm);
-                    await AsyncStorage.setItem(CGM_KEY, JSON.stringify(cgm));
+                    await AsyncStorage.setItem(CGM_KEY, JSON.stringify(persistableCgm(cgm)));
                   } else if (localCgmFromStorage && isMigratableLocalCgm(localCgmFromStorage)) {
                     const connection = JSON.parse(JSON.stringify(localCgmFromStorage));
                     await client.mutation(api.patientCgm.replace, {
@@ -1448,7 +1463,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     });
                     if (cancelled) return;
                     setCGMConnectionState(localCgmFromStorage);
-                    await AsyncStorage.setItem(CGM_KEY, JSON.stringify(localCgmFromStorage));
+                    await AsyncStorage.setItem(CGM_KEY, JSON.stringify(persistableCgm(localCgmFromStorage)));
                   } else {
                     setCGMConnectionState({ type: null });
                     await AsyncStorage.removeItem(CGM_KEY);
@@ -2030,17 +2045,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setFingerStickLog([]);
     setPenLog([]);
     setEmergencyContacts([]);
+    // The doctor thread and any PENDING DOSE PROPOSAL must never survive into another
+    // account's session — the next person could approve an insulin change meant for the
+    // previous family. Same clearing the full logout has always done.
+    setDoctorMessages([]);
+    setTherapyProposal(null);
     profileRef.current = nextProfile;
     setProfile(nextProfile);
     setAlertPrefsState(appliedAlertPrefs ?? DEFAULT_ALERT_PREFS);
     setCGMConnectionState(nextCgm ?? { type: null });
     setIsSignedIn(true);
 
-    await AsyncStorage.multiSet([
-      [ACCOUNT_KEY, JSON.stringify(acc)],
-      [SESSION_KEY, "true"],
-    ]);
+    await secureSetAndClearLegacy(SECURE_ACCOUNT_KEY, ACCOUNT_KEY, JSON.stringify(acc));
+    await AsyncStorage.setItem(SESSION_KEY, "true");
+    await secureRemoveBoth(SECURE_CAREGIVER_CODE_KEY, CAREGIVER_CODE_KEY);
     await AsyncStorage.multiRemove([
+      DOCTOR_MESSAGES_KEY,
+      THERAPY_PROPOSAL_KEY,
       CAREGIVER_CODE_KEY,
       CARE_MEMBERSHIPS_KEY,
       CIRCLE_SHARED_KEY,
@@ -2063,7 +2084,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Implicit third case: offline with a cached profile — leave PROFILE_KEY exactly as it is.
     if (appliedAlertPrefs) await AsyncStorage.setItem(ALERT_PREFS_KEY, JSON.stringify(appliedAlertPrefs)).catch(() => {});
     else await AsyncStorage.removeItem(ALERT_PREFS_KEY).catch(() => {});
-    if (nextCgm?.type) await AsyncStorage.setItem(CGM_KEY, JSON.stringify(nextCgm));
+    if (nextCgm?.type) await AsyncStorage.setItem(CGM_KEY, JSON.stringify(persistableCgm(nextCgm)));
     else await AsyncStorage.removeItem(CGM_KEY);
   }, [clearSessionOverlay]);
 
@@ -2184,12 +2205,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setCircleRole(null);
     circleSharedRef.current = null;
     setQuickFoods([]);
+    setDoctorMessages([]);
+    setTherapyProposal(null);
     setAccount(acc);
     setIsSignedIn(true);
-    await AsyncStorage.multiSet([
-      [ACCOUNT_KEY, JSON.stringify(acc)],
-      [SESSION_KEY, "true"],
-    ]);
+    await secureSetAndClearLegacy(SECURE_ACCOUNT_KEY, ACCOUNT_KEY, JSON.stringify(acc));
+    await AsyncStorage.setItem(SESSION_KEY, "true");
+    await secureRemoveBoth(SECURE_CAREGIVER_CODE_KEY, CAREGIVER_CODE_KEY);
     await AsyncStorage.multiRemove([
       PROFILE_KEY,
       CGM_KEY,
@@ -2206,6 +2228,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       FAVORITE_FOODS_STORAGE_KEY,
       GLUCOSE_HISTORY_STORAGE_KEY,
       GLUCOSE_SETTINGS_STORAGE_KEY,
+      DOCTOR_MESSAGES_KEY,
+      THERAPY_PROPOSAL_KEY,
     ]);
     return { status: "complete" as const };
   }, [clerkSignUp, setSignUpActive, adoptClerkSession, clearSessionOverlay, commitClerkAccount]);
@@ -2318,7 +2342,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setCircleRole(null);
     circleSharedRef.current = null;
     clearSessionOverlay();
-    await AsyncStorage.multiRemove([SESSION_KEY, CAREGIVER_CODE_KEY, CARE_MEMBERSHIPS_KEY, CIRCLE_SHARED_KEY]);
+    await secureRemoveBoth(SECURE_CAREGIVER_CODE_KEY, CAREGIVER_CODE_KEY);
+    await AsyncStorage.multiRemove([SESSION_KEY, CARE_MEMBERSHIPS_KEY, CIRCLE_SHARED_KEY]);
   }, [clerkSignOut, clearSessionOverlay]);
 
   const setupProfile = useCallback(async (p: UserProfile) => {
@@ -2762,6 +2787,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const deleteFoodLogEntry = useCallback((id: string) => {
+    // The meal photo lives only on this device; deleting the log is the moment to delete the file.
+    const photoUri = foodLogRef.current.find((f) => f.id === id)?.photoUri;
+    if (photoUri) void FileSystem.deleteAsync(photoUri, { idempotent: true }).catch(() => {});
     mutateFoodEntry(
       (prev) => prev.filter((f) => f.id !== id),
       (client, code) => client.mutation(api.careLogs.deleteFoodLogViaCode, { code, clientId: id }),
@@ -3065,6 +3093,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setTherapyProposal(null);
     therapyProposalRef.current = null;
     recentlyDecidedProposalIdRef.current = null;
+        await secureRemoveBoth(SECURE_ACCOUNT_KEY, ACCOUNT_KEY);
+    await secureRemoveBoth(SECURE_CAREGIVER_CODE_KEY, CAREGIVER_CODE_KEY);
     await AsyncStorage.multiRemove([
       PROFILE_KEY,
       CGM_KEY,
@@ -3086,6 +3116,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       DOCTOR_MESSAGES_KEY,
       THERAPY_PROPOSAL_KEY,
     ]);
+    // Residue the list above never covered: recheck timer, per-code prefs, shortcut
+    // caches, photo markers, and the accumulated photo/export FILES (utils/privacySweep.ts).
+    await purgeAccountResidue();
   }, [clerkSignOut, clearSessionOverlay]);
 
   /** TRUE when the contact is durable. See the note on {@link commitProfile}. */
@@ -3422,7 +3455,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setCaregiverSession(true);
             if (readingsOff) setAccessLock({ reason: "readings_off" });
             // Persist so this access-code session survives app restarts (no re-typing the code).
-            await AsyncStorage.setItem(
+            await secureSetAndClearLegacy(
+              SECURE_CAREGIVER_CODE_KEY,
               CAREGIVER_CODE_KEY,
               JSON.stringify({ code: normalized, kind: "access", role: resolved.kind, permissions: resolved.permissions }),
             );
@@ -3451,7 +3485,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setCaregiverCodeKind("legacy");
         setCaregiverSession(true);
         // Persist so this access-code session survives app restarts (no re-typing the code).
-        await AsyncStorage.setItem(
+        await secureSetAndClearLegacy(
+          SECURE_CAREGIVER_CODE_KEY,
           CAREGIVER_CODE_KEY,
           JSON.stringify({ code: normalized, kind: "legacy" }),
         );
@@ -3478,7 +3513,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Drop the owner's borrowed thresholds so they can't bleed into the next (real-account) sign-in.
     setAlertPrefsState(DEFAULT_ALERT_PREFS);
     // Manual caregiver/child sign-out — forget the persisted access code so it won't auto-restore.
-    void AsyncStorage.removeItem(CAREGIVER_CODE_KEY);
+    void secureRemoveBoth(SECURE_CAREGIVER_CODE_KEY, CAREGIVER_CODE_KEY);
     if (hadCloudCaregiver && !isSignedIn) {
       profileRef.current = null;
       setProfile(null);

@@ -1,4 +1,5 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { consumeDeepLinkNonce, mintDeepLinkNonce } from "@/utils/deepLinkGate";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -222,7 +223,7 @@ export default function HomeScreen() {
   // prompt. Nothing is auto-sent — the popup offers Dismiss / Send to chat, it is gated by the
   // "Send Alerts to Chat on open" toggle, and a pending wait-window confirm SUPERSEDES it (the
   // dropped popup never comes back — no stacking). ──
-  const { alertMsg, alertPrompt, alertTs, askSensor } = useLocalSearchParams<{ alertMsg?: string; alertPrompt?: string; alertTs?: string; askSensor?: string }>();
+  const { alertMsg, alertPrompt, alertTs, askSensor, gate } = useLocalSearchParams<{ alertMsg?: string; alertPrompt?: string; alertTs?: string; askSensor?: string; gate?: string }>();
   // The sensor countdown's small line under "Dexcom" (and the viewer's own Sensor chip).
   const { status: sensorStatusNow, spec: sensorSpec } = useSensor();
   // Gated at the SOURCE so both chips below (owner and viewer) honor the Dashboard → Sensor
@@ -238,6 +239,9 @@ export default function HomeScreen() {
     if (!alertTs || shownAlertTsRef.current === alertTs) return;
     if (waitGate && pendingWait === undefined) return; // wait-state still resolving — decide next render
     shownAlertTsRef.current = alertTs;
+    // Only the app's own notification handler mints the gate (utils/deepLinkGate.ts). An external
+    // deep link with alert params gets no native "Glucose Alert" dialog in trusted chrome.
+    if (!consumeDeepLinkNonce(typeof gate === "string" ? gate : undefined)) return;
     if (pendingWait) return; // the "confirm you are okay" popup owns the screen — drop this one
     if (alertPrefs.alertToChatOnOpenEnabled === false) return; // toggle off → just land on Glucose
     const msg = typeof alertMsg === "string" && alertMsg ? alertMsg : "A glucose alert just fired.";
@@ -247,7 +251,7 @@ export default function HomeScreen() {
       {
         text: "Send to chat",
         onPress: () =>
-          router.push({ pathname: "/(tabs)/chat", params: { prompt, fromParent: "true", fromNotification: "true" } }),
+          router.push({ pathname: "/(tabs)/chat", params: { prompt, fromParent: "true", fromNotification: "true", gate: mintDeepLinkNonce() } }),
       },
     ]);
   }, [alertTs, alertMsg, alertPrompt, pendingWait, waitGate, alertPrefs.alertToChatOnOpenEnabled]);
@@ -1516,7 +1520,7 @@ export default function HomeScreen() {
             onChat={(prompt) => {
               setInsightsVisible(false);
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.push({ pathname: "/(tabs)/chat", params: { prompt } });
+              router.push({ pathname: "/(tabs)/chat", params: { prompt, gate: mintDeepLinkNonce() } });
             }}
           />
         </View>

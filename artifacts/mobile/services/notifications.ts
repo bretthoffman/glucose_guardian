@@ -1,4 +1,5 @@
 import Constants, { ExecutionEnvironment } from "expo-constants";
+import { mintDeepLinkNonce } from "@/utils/deepLinkGate";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { Platform } from "react-native";
@@ -389,7 +390,7 @@ export function handleNotificationResponse(
       "Glucose alert";
     router.push({
       pathname: "/(tabs)",
-      params: { alertMsg: body, alertPrompt: prompt, alertTs: String(Date.now()) },
+      params: { alertMsg: body, alertPrompt: prompt, alertTs: String(Date.now()), gate: mintDeepLinkNonce() },
     });
   }
 }

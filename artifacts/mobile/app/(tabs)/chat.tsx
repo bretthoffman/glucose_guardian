@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { consumeDeepLinkNonce } from "@/utils/deepLinkGate";
 import * as Haptics from "expo-haptics";
 import { useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
@@ -206,11 +207,12 @@ export default function ChatScreen() {
   );
   // A child/caregiver access-code session only sees the AI chat if the parent enabled it.
   const chatLocked = accessCodeRole != null && !accessCodePermissions?.chat;
-  const { prompt, fromParent, openMessages, openHistory } = useLocalSearchParams<{
+  const { prompt, fromParent, openMessages, openHistory, gate } = useLocalSearchParams<{
     prompt?: string;
     fromParent?: string;
     openMessages?: string;
     openHistory?: string;
+    gate?: string;
   }>();
   const promptSentRef = useRef<string | null>(null);
 
@@ -342,10 +344,16 @@ export default function ChatScreen() {
   useEffect(() => {
     if (prompt && prompt !== promptSentRef.current) {
       promptSentRef.current = prompt;
+      // Only navigations the app itself minted may auto-send (utils/deepLinkGate.ts).
+      // An external deep link gets its text PREFILLED, visibly, and nothing fires.
+      if (!consumeDeepLinkNonce(gate)) {
+        setInput(prompt);
+        return;
+      }
       const delay = setTimeout(() => send(prompt), 400);
       return () => clearTimeout(delay);
     }
-  }, [prompt]);
+  }, [prompt, gate]);
 
   // The handoff sheet's "Message Holly" button lands here with ?openMessages=<stamp>: open the list.
   const openMessagesRef = useRef<string | null>(null);

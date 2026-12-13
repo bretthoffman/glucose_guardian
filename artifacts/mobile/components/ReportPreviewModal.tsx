@@ -8,7 +8,7 @@
  */
 import { Feather } from "@expo/vector-icons";
 import React from "react";
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TurboModuleRegistry, View } from "react-native";
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TurboModuleRegistry, View, Linking } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import Colors from "@/constants/colors";
@@ -69,7 +69,19 @@ export function ReportPreviewModal({
         </View>
         <Web
           source={source}
-          originWhitelist={["*"]}
+          /**
+           * Locked down (L3): the document is entirely locally generated (iOS: a built PDF;
+           * Android: escaped visit-summary HTML), so it needs no JS and no web navigation.
+           * External links (the portal URL in the report) hand off to the system browser.
+           */
+          originWhitelist={["about:blank", "file://*"]}
+          javaScriptEnabled={false}
+          onShouldStartLoadWithRequest={(req) => {
+            const u = req.url;
+            if (u === "about:blank" || u.startsWith("file:") || u.startsWith("data:")) return true;
+            Linking.openURL(u).catch(() => {});
+            return false;
+          }}
           allowFileAccess
           allowingReadAccessToURL={pdfUri ? pdfUri.slice(0, pdfUri.lastIndexOf("/") + 1) : undefined}
           setSupportMultipleWindows={false}

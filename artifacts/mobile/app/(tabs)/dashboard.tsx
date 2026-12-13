@@ -196,17 +196,35 @@ export default function DashboardScreen() {
   /** Just picked in Insulin Settings: ask when it was opened to start its countdown. */
   const [askOpened, setAskOpened] = useState<InsulinSupply | null>(null);
 
+  /**
+   * Doctor-portal sync loop. Reads through refs so every tick sends CURRENT data — the old
+   * closure captured one `mapped` array and re-uploaded that same snapshot for as long as the
+   * history LENGTH didn't change. The fingerprint check also stops the 2-minute re-upload of
+   * identical snapshots (write amplification on the bridge for zero information).
+   */
+  const doctorSyncSourceRef = useRef({ history, foodLog, insulinLog });
+  doctorSyncSourceRef.current = { history, foodLog, insulinLog };
+  const lastDoctorSyncFingerprintRef = useRef("");
   useEffect(() => {
-    if (!profile?.doctorCode || !history.length) return;
-    const mapped = history.map((e) => ({
-      value: e.glucose,
-      trend: typeof e.dexcomTrend === "string" ? e.dexcomTrend : "Flat",
-      timestamp: e.timestamp,
-    }));
-    syncToDoctor(mapped);
-    const timer = setInterval(() => syncToDoctor(mapped), 120_000);
+    if (!profile?.doctorCode) return;
+    const tick = () => {
+      const { history: h, foodLog: f, insulinLog: ins } = doctorSyncSourceRef.current;
+      if (!h.length) return;
+      const fingerprint = `${h.length}:${h[h.length - 1]?.timestamp ?? ""}:${f.length}:${f[0]?.id ?? ""}:${ins.length}:${ins[0]?.id ?? ""}`;
+      if (fingerprint === lastDoctorSyncFingerprintRef.current) return;
+      lastDoctorSyncFingerprintRef.current = fingerprint;
+      syncToDoctor(
+        h.map((e) => ({
+          value: e.glucose,
+          trend: typeof e.dexcomTrend === "string" ? e.dexcomTrend : "Flat",
+          timestamp: e.timestamp,
+        })),
+      );
+    };
+    tick();
+    const timer = setInterval(tick, 120_000);
     return () => clearInterval(timer);
-  }, [profile?.doctorCode, history.length]);
+  }, [profile?.doctorCode, syncToDoctor]);
 
   const isParent = profile?.accountRole === "parent" || profile?.accountRole === undefined;
   const isAdult = profile?.accountRole === "adult";
@@ -650,8 +668,11 @@ export default function DashboardScreen() {
       const fileUri = (FileSystem.documentDirectory ?? "") + fileName;
       await FileSystem.writeAsStringAsync(fileUri, content, { encoding: "utf8" as any });
       const canShare = await Sharing.isAvailableAsync();
-      if (canShare) await Sharing.shareAsync(fileUri, { mimeType: "text/plain", dialogTitle: `${name}'s Logs` });
-      else Alert.alert("Export Ready", `Saved as ${fileName}`);
+      if (canShare) {
+        await Sharing.shareAsync(fileUri, { mimeType: "text/plain", dialogTitle: `${name}'s Logs` });
+        // Shared — the copy in documentDirectory has done its job (it carries the child's name).
+        await FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
+      } else Alert.alert("Export Ready", `Saved as ${fileName}`);
     } catch { Alert.alert("Error", "Could not export logs."); }
     finally { setIsSharing(false); }
   }
@@ -738,8 +759,11 @@ export default function DashboardScreen() {
       const dest = (FileSystem.documentDirectory ?? "") + pdfName;
       await FileSystem.copyAsync({ from: uri, to: dest });
       const canShare = await Sharing.isAvailableAsync();
-      if (canShare) await Sharing.shareAsync(dest, { mimeType: "application/pdf", dialogTitle: `${name}'s Full Report` });
-      else Alert.alert("PDF Ready", `Saved as ${pdfName}`);
+      if (canShare) {
+        await Sharing.shareAsync(dest, { mimeType: "application/pdf", dialogTitle: `${name}'s Full Report` });
+        // Shared — the copy in documentDirectory has done its job (it carries the child's name).
+        await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => {});
+      } else Alert.alert("PDF Ready", `Saved as ${pdfName}`);
     } catch (e) { Alert.alert("Error", "Could not generate PDF report."); }
     finally { setIsGeneratingPDF(false); }
   }

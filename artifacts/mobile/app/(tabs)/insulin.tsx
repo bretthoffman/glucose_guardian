@@ -1,4 +1,5 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { mintDeepLinkNonce } from "@/utils/deepLinkGate";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
@@ -810,7 +811,7 @@ export default function InsulinScreen() {
 
   function openChat(prompt: string) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    router.push({ pathname: "/(tabs)/chat", params: { prompt } });
+    router.push({ pathname: "/(tabs)/chat", params: { prompt, gate: mintDeepLinkNonce() } });
   }
 
   /** Shared by the bolus and basal action rows — identical logging behavior in both modes. */

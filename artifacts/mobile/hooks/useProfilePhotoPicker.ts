@@ -12,7 +12,7 @@ import { shareChildPhoto, useCanChangeChildPhoto } from "@/hooks/useSharedChildP
  * can be invoked from the Settings popup's "Update Profile Image" action without duplicating the flow.
  */
 export function useProfilePhotoPicker() {
-  const { updateProfile, account } = useAuth();
+  const { updateProfile, account, profile } = useAuth();
   const [uploading, setUploading] = useState(false);
   const canShare = useCanChangeChildPhoto();
 
@@ -54,8 +54,14 @@ export function useProfilePhotoPicker() {
       const scope = account?.convexUserId ?? "local";
       const dest =
         (FileSystem.documentDirectory ?? "") + `profile_photo_${scope}_${Date.now()}.${ext}`;
+      const superseded = profile?.profilePhotoUri;
       await FileSystem.copyAsync({ from: src, to: dest });
       await updateProfile({ profilePhotoUri: dest });
+      // One photo per account: the file this pick replaces is deleted, instead of
+      // accumulating a timestamped copy per pick forever.
+      if (superseded && superseded !== dest && superseded.includes("profile_photo_")) {
+        void FileSystem.deleteAsync(superseded, { idempotent: true }).catch(() => {});
+      }
       // Share it with the whole care circle (grandma, the nurse, Child Mode, the other guardian).
       // A failed upload is retried on the next app open, so the local photo still shows meanwhile.
       if (canShare && account?.convexUserId) await shareChildPhoto(account.convexUserId, dest);

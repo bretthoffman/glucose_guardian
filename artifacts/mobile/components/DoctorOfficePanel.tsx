@@ -270,6 +270,7 @@ export default function DoctorOfficePanel({ colors }: { colors: Palette }) {
       const file = await buildPdf();
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(file, { mimeType: "application/pdf", UTI: "com.adobe.pdf", dialogTitle: `${patientName}'s Visit Summary` });
+        await FileSystem.deleteAsync(file, { idempotent: true }).catch(() => {});
       } else {
         Alert.alert("PDF ready", "Sharing isn't available on this device.");
       }
