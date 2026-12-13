@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import OpenAI from "openai";
+import { makeOpenAI } from "../openai-client";
 
 const router: IRouter = Router();
 
@@ -134,11 +135,7 @@ router.post("/", async (req, res) => {
       return res.status(400).json({ error: "currentBG required" });
     }
 
-    const openai = new OpenAI({
-      apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY!,
-      baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-      fetch: globalThis.fetch,
-    });
+    const openai = makeOpenAI();
 
     const { system, user } = buildPredictPrompt(body);
     const completion = await openai.chat.completions.create({

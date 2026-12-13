@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import OpenAI from "openai";
+import { makeOpenAI } from "../openai-client";
 
 /**
  * Lab results read from a photo of a lab report or a patient-portal screen. The app ALWAYS shows
@@ -69,11 +70,7 @@ router.post("/read-photo", async (req, res) => {
     const mime = String(rawMime).toLowerCase();
     const mimeType = mime.includes("heic") || mime.includes("heif") ? "image/jpeg" : mime;
 
-    const openai = new OpenAI({
-      apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY!,
-      baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-      fetch: globalThis.fetch,
-    });
+    const openai = makeOpenAI();
 
     const prompt = `This is a photo of a medical lab result (a lab report or a patient portal screen like MyChart). Read ONLY what is printed. Never guess or invent a number.
 

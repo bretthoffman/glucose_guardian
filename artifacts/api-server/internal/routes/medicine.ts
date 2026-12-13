@@ -6,6 +6,7 @@
  */
 import { Router, type IRouter } from "express";
 import OpenAI from "openai";
+import { makeOpenAI } from "../openai-client";
 import { LABEL_PROMPT, lookupMedicineBarcode, normalizeMedicineBarcode, parseLabelReply } from "../medicine-lookup";
 
 const router: IRouter = Router();
@@ -19,7 +20,7 @@ router.post("/barcode", async (req, res) => {
   }
   try {
     const match = await lookupMedicineBarcode(code, {
-      fetch: (url) => fetch(url),
+      fetch: (url) => fetch(url, { signal: AbortSignal.timeout(10_000) }),
       apiKey: process.env.OPENFDA_API_KEY,
     });
     if (!match) {
@@ -43,11 +44,7 @@ router.post("/label-photo", async (req, res) => {
   const rawMime = typeof body.mimeType === "string" ? body.mimeType.toLowerCase() : "image/jpeg";
   const mimeType = rawMime.includes("heic") || rawMime.includes("heif") ? "image/jpeg" : rawMime;
   try {
-    const openai = new OpenAI({
-      apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY!,
-      baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-      fetch: globalThis.fetch,
-    });
+    const openai = makeOpenAI();
     const response = await openai.chat.completions.create({
       model: "openai/gpt-5.2",
       max_completion_tokens: 300,

@@ -51,6 +51,7 @@ async function libreAcceptPendingSteps(
     const stepToken = d?.authTicket?.token;
     if (!stepToken || (stepType !== "tou" && stepType !== "pp")) break;
     const resp = await fetch(`${base}/auth/continue/${stepType}`, {
+      signal: AbortSignal.timeout(15_000),
       method: "POST",
       headers: { ...libreHeaders(), Authorization: `Bearer ${stepToken}` },
     });
@@ -88,6 +89,7 @@ export async function libreLinkLogin(input: {
   const attemptLogin = async (base: string) => {
     const loginUrl = `${base}/llu/auth/login`;
     const loginResp = await fetch(loginUrl, {
+      signal: AbortSignal.timeout(15_000),
       method: "POST",
       headers: libreHeaders(),
       body: loginBody,
@@ -160,6 +162,7 @@ export async function libreLinkLogin(input: {
 export async function libreConnectionCount(login: { token: string; apiBase: string; accountIdHash?: string }): Promise<number | null> {
   try {
     const resp = await fetch(`${login.apiBase.replace(/\/$/, "")}/llu/connections`, {
+      signal: AbortSignal.timeout(15_000),
       headers: {
         ...libreHeaders(),
         Authorization: `Bearer ${login.token}`,

@@ -1305,7 +1305,7 @@ router.get(
           return;
         }
 
-        const file = await fetch(photo.url);
+        const file = await fetch(photo.url, { signal: AbortSignal.timeout(15_000) });
         if (!file.ok) {
           res.status(file.status === 404 ? 404 : 502).json({ error: "Photo not available" });
           return;

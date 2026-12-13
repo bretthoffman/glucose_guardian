@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { makeOpenAI } from "./openai-client";
 import { api } from "../../../convex/_generated/api.js";
 import {
   createConvexDoctorAccountsClient,
@@ -409,11 +410,7 @@ export async function answerDoctorQuestion(args: {
     buildContext(record, readings, tzOffsetMin, !!logs),
   );
 
-  const openai = new OpenAI({
-    apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY!,
-    baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-    fetch: globalThis.fetch,
-  });
+  const openai = makeOpenAI();
 
   // Generous cap: gpt-5-class models spend completion tokens on internal reasoning before the
   // visible answer; too small a budget returns empty content (finish_reason "length").

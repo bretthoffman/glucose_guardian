@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { EstimateFoodCarbsBody, EstimateFoodCarbsResponse } from "@workspace/api-zod";
 import OpenAI from "openai";
+import { makeOpenAI } from "../openai-client";
 import { absorptionFor, lookupBarcode, normalizeBarcode } from "../barcode-lookup";
 
 const router: IRouter = Router();
@@ -239,11 +240,7 @@ export function unknownFoodResponse(foodName: string, allowNotFound: boolean) {
 
 /** Ask the chat/photo model for a text-only estimate. Null = declined, unusable, or the call failed. */
 async function aiEstimate(query: string): Promise<FoodEstimate | null> {
-  const openai = new OpenAI({
-    apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY!,
-    baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-    fetch: globalThis.fetch,
-  });
+  const openai = makeOpenAI();
   const prompt = `You are a diabetes nutrition expert. Someone typed this food into a carb-counting app: "${query}". Your number sizes an insulin dose.
 
 Respond ONLY with a valid JSON object, no markdown, in this exact format:
@@ -329,7 +326,7 @@ router.post("/barcode", async (req, res) => {
     return;
   }
   const product = await lookupBarcode(code, {
-    fetch: (url, init) => fetch(url, init),
+    fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(10_000) }),
     usdaApiKey: process.env.USDA_FDC_API_KEY,
     userAgent: "GlucoseGuardian/1.0 (api-server; barcode lookup)",
   });
@@ -367,11 +364,7 @@ router.post("/analyze-photo", async (req, res) => {
 
     console.log(`Photo analysis: mimeType=${mimeType}, base64Length=${photoBase64.length}, prefix=${photoBase64.substring(0, 16)}`);
 
-    const openai = new OpenAI({
-      apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY!,
-      baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-      fetch: globalThis.fetch,
-    });
+    const openai = makeOpenAI();
 
     const prompt = `You are a diabetes nutrition expert helping a child manage their blood sugar. Analyze this food photo and provide nutrition estimates that will inform an insulin dose.
 

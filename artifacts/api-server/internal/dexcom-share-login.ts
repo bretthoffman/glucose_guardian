@@ -30,6 +30,7 @@ export async function dexcomShareLogin(input: {
   const base = outsideUS ? DEXCOM_BASE_OUS : DEXCOM_BASE;
 
   const authResp = await fetch(`${base}/General/AuthenticatePublisherAccount`, {
+    signal: AbortSignal.timeout(15_000),
     method: "POST",
     headers: DEXCOM_HEADERS,
     body: JSON.stringify({
@@ -80,6 +81,7 @@ export async function dexcomShareLogin(input: {
   }
 
   const loginResp = await fetch(`${base}/General/LoginPublisherAccountById`, {
+    signal: AbortSignal.timeout(15_000),
     method: "POST",
     headers: DEXCOM_HEADERS,
     body: JSON.stringify({

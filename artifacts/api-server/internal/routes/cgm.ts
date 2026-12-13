@@ -189,6 +189,7 @@ router.post("/dexcom/readings", async (req, res) => {
     const response = await fetch(url, {
       method: "GET",
       headers: DEXCOM_HEADERS,
+      signal: AbortSignal.timeout(15_000),
     });
 
     const rawText = await response.text();
@@ -452,7 +453,7 @@ router.post("/libre/readings", async (req, res) => {
       ...(typeof accountIdHash === "string" && accountIdHash ? { "Account-Id": accountIdHash } : {}),
     };
 
-    const connectionsResp = await fetch(`${base}/llu/connections`, { headers: authHeaders });
+    const connectionsResp = await fetch(`${base}/llu/connections`, { headers: authHeaders, signal: AbortSignal.timeout(15_000) });
 
     if (!connectionsResp.ok) {
       console.log("Libre readings: connections non-OK status", connectionsResp.status);
@@ -468,7 +469,7 @@ router.post("/libre/readings", async (req, res) => {
     }
 
     const patientId = patients[0]!.patientId;
-    const graphResp = await fetch(`${base}/llu/connections/${patientId}/graph`, { headers: authHeaders });
+    const graphResp = await fetch(`${base}/llu/connections/${patientId}/graph`, { headers: authHeaders, signal: AbortSignal.timeout(15_000) });
 
     if (!graphResp.ok) {
       console.log("Libre readings: graph non-OK status", graphResp.status);
